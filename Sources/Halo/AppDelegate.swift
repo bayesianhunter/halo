@@ -63,6 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let iconSwitch = MenuSwitch(isOn: true)
     let matchSwitch = MenuSwitch(isOn: false)
     let clipSwitch = MenuSwitch(isOn: false)
+    let queueSwitch = MenuSwitch(isOn: false)
+    let queueDetail = NSTextField(labelWithString: "")
+    let shortcutRecorder = ShortcutRecorder()
+    let shortcutDetail = NSTextField(labelWithString: "")
+    var shortcutRow: NSView?
+    var localGroup: ListGroup?
     let dockSwitch = MenuSwitch(isOn: false)
     let clipDetail = NSTextField(labelWithString: "")
     var remoteSnapshotExpanded = false
@@ -125,6 +131,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Sharing with one other Mac; kept apart from the engine, which it reaches only through the sharing switches.
     lazy var link = HaloLink(directory: stateURL, keychainService: "Halo")
     lazy var clipboard = ClipboardShare(link: link)
+    /// Copies made here, to paste out in order; works with or without a pairing.
+    let clipCollector = ClipCollector()
+    lazy var clipShelf = ClipShelf(collector: clipCollector)
     lazy var audio = AudioRoutes()
     let linkDetail = NSTextField(labelWithString: "")
     let linkName = NSTextField(labelWithString: "")
@@ -169,6 +178,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipboard.log = { [weak self] line in self?.noteLinkEvent(line) }
         link.start()
         updateClipboard()
+        clipCollector.origin = { [weak self] count in self?.clipboard.origin(of: count) }
+        clipCollector.onLocalCopy = { [weak self] count in self?.clipboard.notedLocalCopy(count: count) }
+        clipboard.onForget = { [weak self] in self?.clipCollector.dropPeerCopies() }
+        clipboard.batchToCarry = { [weak self] count in self?.clipCollector.batchToCarry(at: count) }
+        clipboard.onCarried = { [weak self] ids in self?.clipCollector.markCarried(ids) }
+        clipboard.takeBatch = { [weak self] parts, from, current in self?.clipCollector.takeBatch(parts, from: from, current: current) ?? false }
+        clipboard.onQueuedWrite = { [weak self] count in self?.clipCollector.ignoreWrite(count: count) }
+        clipCollector.localClipboardChanged = { [weak self] in self?.clipboard.localClipboardChanged ?? false }
+        clipCollector.onPeerWrite = { [weak self] count, from, replacedLocalCopy in
+            self?.clipboard.peerCopyWritten(count: count, from: from, replacedLocalCopy: replacedLocalCopy)
+        }
+        DragFiles.keep([])
+        clipCollector.onForget = { [weak self] in self?.clipShelf.forget() }
+        clipCollector.onChange = { [weak self] in
+            guard let self else { return }
+            DragFiles.keep(self.clipCollector.queue.entries.map(\.id))
+            self.clipShelf.update()
+        }
+        clipCollector.onKeyboardLayoutChanged = { [weak self] in
+            guard let self else { return }
+            self.shortcutRecorder.text = self.clipCollector.shortcutText
+            self.renderLink()
+        }
+        clipCollector.log = { line in Events.record(EventRecord(kind: .clipboard, text: line)) }
+        clipCollector.shortcut = engine.pasteShortcut
+        clipCollector.enabled = engine.clipQueue
         buildWindow()
         watchWindow()
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
@@ -523,6 +558,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         quitting = true
+        DragFiles.keep([])
         stopMenuClickMonitors()
         Events.app("quit")
         eventLog.flush()
@@ -555,7 +591,8 @@ extension AppDelegate {
             .compactMap { engine.setting(for: $0) }
             .filter { seen.insert(SettingSync.key(name: $0.name, builtIn: $0.builtIn, own: $0.own)).inserted }
         return LinkSnapshot(computer: link.computerName, active: engine.policy.enabled, devices: devices, settings: settings,
-                            clipboard: clipboard.enabled, sharing: engine.sharing)
+                            clipboard: clipboard.enabled, sharing: engine.sharing, clipQueue: clipCollector.enabled ? true : nil,
+                            clipRequestIDs: true)
     }
 
     /// Takes the other Mac's sharing switches where they were set there after they were set here.
@@ -624,6 +661,7 @@ extension AppDelegate {
 
     func linkChanged() {
         stallWatch.linkChanged()
+        clipboard.connectionChanged()
         followPeerSharing()
         matchPeerSettings()
         updateClipboard()

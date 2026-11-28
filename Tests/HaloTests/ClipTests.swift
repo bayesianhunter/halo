@@ -131,6 +131,22 @@ final class ClipTests: XCTestCase {
         XCTAssertTrue(visit.left(count: 7))
     }
 
+    func testWritingAPeerCopyDoesNotForgetThisVisitsLocalCopies() {
+        var visit = ClipVisit()
+        visit.arrived(count: 1)
+        XCTAssertTrue(visit.copied(count: 2))
+        visit.wrote(count: 3, replacedLocalCopy: true)
+        XCTAssertFalse(visit.copied(count: 3), "the peer copy on the clipboard must stay here")
+        XCTAssertTrue(visit.left(count: 3, onLocalClipboard: false), "this visit still has local copies to carry")
+        XCTAssertFalse(visit.left(count: 3, onLocalClipboard: false), "the visit has ended")
+
+        visit.arrived(count: 10)
+        visit.notedLocalCopy()
+        XCTAssertTrue(visit.left(count: 12, onLocalClipboard: false), "Universal Clipboard replaced a local copy")
+        visit.arrived(count: 20)
+        XCTAssertFalse(visit.left(count: 21, onLocalClipboard: false), "only Universal Clipboard changed the count")
+    }
+
     func testSnapshotsSayWhetherClipboardsAreTaken() throws {
         let snapshot = LinkSnapshot(computer: "Studio", active: true, devices: [], clipboard: true,
                                     sharing: LinkSharing(clipboard: true, clipboardChanged: Date(timeIntervalSince1970: 1_800_000_000)))
@@ -139,9 +155,63 @@ final class ClipTests: XCTestCase {
         guard case .snapshot(let read)? = try LinkFrame.decode(body: Data(old.utf8)) else { return XCTFail("snapshot expected") }
         XCTAssertFalse(read.clipboard, "a snapshot without the switch reads as off")
         XCTAssertNil(read.sharing)
-        XCTAssertEqual(try LinkFrame.decode(body: LinkFrame.encode(.clipRequest).dropFirst(4)), .clipRequest)
+        XCTAssertEqual(try LinkFrame.decode(body: LinkFrame.encode(.clipRequest()).dropFirst(4)), .clipRequest())
         XCTAssertEqual(try LinkFrame.decode(body: LinkFrame.encode(.clipDeclined(ClipDecline.locked.rawValue)).dropFirst(4)), .clipDeclined("locked"))
         XCTAssertNil(ClipDecline(rawValue: "future"), "a reason from a newer Halo reads as unknown, not as an error")
+    }
+
+    func testTaggedClipboardFetchMessagesAndCapabilityRoundTrip() throws {
+        let id = UUID()
+        let clip = try XCTUnwrap(LinkClip.pack([("public.utf8-plain-text", Data([1]))], requestID: id)?.clip)
+        let snapshot = LinkSnapshot(computer: "Studio", active: true, devices: [], clipboard: true, clipRequestIDs: true)
+        for message in [LinkMessage.clipRequest(id), .clip(clip), .clipDeclined("locked", requestID: id), .snapshot(snapshot)] {
+            XCTAssertEqual(try LinkFrame.decode(body: LinkFrame.encode(message).dropFirst(4)), message)
+        }
+        let old = #"{"type":"clipRequest"}"#
+        XCTAssertEqual(try LinkFrame.decode(body: Data(old.utf8)), .clipRequest())
+    }
+
+    func testBatchAndAutomaticClipsDoNotConsumeATaggedFetch() {
+        var fetch = ClipFetch()
+        let now = Date()
+        let id = fetch.begin(allowsLegacy: false, count: 0, at: now)
+        XCTAssertEqual(fetch.complete(fetch.classify(requestID: nil, batched: true, at: now)), false)
+        XCTAssertEqual(fetch.complete(fetch.classify(requestID: nil, at: now)), false)
+        let reply = fetch.classify(requestID: id, at: now.addingTimeInterval(90))
+        XCTAssertEqual(fetch.complete(reply), true, "a delayed batch can hold up the response past the legacy window")
+        XCTAssertNil(fetch.complete(reply), "a response cannot fulfill the same request twice")
+    }
+
+    func testEarlierFetchCannotOverwriteTheNewerRequest() {
+        var fetch = ClipFetch()
+        let first = fetch.begin(allowsLegacy: false, count: 0)
+        let previewing = fetch.classify(requestID: first)
+        let second = fetch.begin(allowsLegacy: false, count: 0)
+        XCTAssertEqual(fetch.classify(requestID: first), .stale)
+        XCTAssertNil(fetch.complete(previewing))
+        XCTAssertEqual(fetch.complete(fetch.classify(requestID: second)), true)
+    }
+
+    func testALateReplyDoesNotReplaceACopyMadeWhileWaiting() {
+        var fetch = ClipFetch()
+        let id = fetch.begin(allowsLegacy: false, count: 10)
+        XCTAssertFalse(fetch.copiedSinceAsking(count: 10))
+        fetch.wrote(count: 11)
+        XCTAssertFalse(fetch.copiedSinceAsking(count: 11), "Halo writing something else from the other Mac is not a copy here")
+        XCTAssertTrue(fetch.copiedSinceAsking(count: 12))
+        XCTAssertEqual(fetch.complete(fetch.classify(requestID: id)), true)
+        XCTAssertFalse(fetch.copiedSinceAsking(count: 12), "nothing is asked for any more")
+    }
+
+    func testLegacyFetchSkipsBatchHeadersAndKeepsItsOldDeadline() {
+        var fetch = ClipFetch()
+        let now = Date()
+        let id = fetch.begin(allowsLegacy: true, count: 0, at: now)
+        XCTAssertEqual(fetch.classify(requestID: nil, batched: true, at: now), .automatic)
+        XCTAssertEqual(fetch.classify(requestID: nil, at: now.addingTimeInterval(14)), .reply(id))
+        XCTAssertEqual(fetch.classify(requestID: nil, at: now.addingTimeInterval(16)), .automatic)
+        fetch.clear()
+        XCTAssertEqual(fetch.classify(requestID: id), .stale)
     }
 
     // MARK: ClipEra: a clipboard packed or previewed in the background, and what may still happen to it.
@@ -164,5 +234,60 @@ final class ClipTests: XCTestCase {
         let era = ClipEra()
         XCTAssertFalse(era.allows(era.current, enabled: false, locked: false))
         XCTAssertFalse(era.allows(era.current, enabled: true, locked: true))
+    }
+
+    // MARK: ClipFollowUp: what goes once the clip being sent is through.
+
+    private func content(_ next: ClipFollowUp<String>.Next) -> String {
+        switch next {
+        case .current: return "current"
+        case .snapshot(let text): return text
+        case .nothing: return "nothing"
+        }
+    }
+
+    /// Back here during a slow batch and copying something: what goes is what the clipboard held on leaving.
+    func testLeavingKeepsTheClipboardAsItWasThen() {
+        let followUp = ClipFollowUp.leaving(with: "on leaving", inBatch: false)
+        XCTAssertEqual(content(followUp.next), "on leaving")
+    }
+
+    func testTheBatchsLastCopyGoesAloneOnlyIfTheBatchIsCut() {
+        var followUp = ClipFollowUp.leaving(with: "last copy", inBatch: true)
+        XCTAssertEqual(content(followUp.next), "nothing")
+        followUp.batchCut()
+        XCTAssertEqual(content(followUp.next), "last copy")
+    }
+
+    func testLeavingAgainReplacesWhatWasKept() {
+        var followUp = ClipFollowUp.leaving(with: "first visit", inBatch: true)
+        followUp.leftAgain(with: "second visit")
+        XCTAssertEqual(content(followUp.next), "second visit")
+    }
+
+    /// The other Mac asked: the clipboard goes as it is when it is sent.
+    func testAskingSendsTheClipboardAsItIsThen() {
+        var followUp = ClipFollowUp.leaving(with: "on leaving", inBatch: false)
+        followUp.askedFor()
+        XCTAssertEqual(content(followUp.next), "current")
+        var asked = ClipFollowUp<String>()
+        asked.askedFor()
+        XCTAssertEqual(content(asked.next), "current")
+    }
+
+    func testFollowUpKeepsTheLatestRequestIDWhileABatchIsSending() {
+        var followUp = ClipFollowUp.leaving(with: "on leaving", inBatch: false)
+        followUp.askedFor(UUID())
+        let latest = UUID()
+        followUp.askedFor(latest)
+        guard case .current(let actual) = followUp.next else { return XCTFail("expected a manual reply") }
+        XCTAssertEqual(actual, latest)
+    }
+
+    func testNothingWaitingSendsNothing() {
+        XCTAssertEqual(content(ClipFollowUp<String>().next), "nothing")
+        var cut = ClipFollowUp<String>()
+        cut.batchCut()
+        XCTAssertEqual(content(cut.next), "nothing", "a batch cut short with the clipboard unchanged here sends nothing more")
     }
 }

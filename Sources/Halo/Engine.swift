@@ -69,6 +69,14 @@ final class Engine {
             persistSettings()
         }
     }
+    /// Whether copies made here are kept for a while, to paste out in order with a shortcut or pick from the shelf. Off
+    /// until turned on, since it reads every copy.
+    var clipQueue = false {
+        didSet {
+            guard clipQueue != oldValue else { return }
+            persistSettings()
+        }
+    }
     /// When each device's settings were last changed here or taken from the paired Mac, by `SettingSync` key.
     private(set) var settingChanges: [String: Date] = [:]
     var trusted = AXIsProcessTrusted()
@@ -159,7 +167,9 @@ final class Engine {
             matchSettings = settings["matchSettings"] ?? false
             shareClipboard = settings["clipboard"] ?? false
             showDock = settings["showDock"] ?? false
+            clipQueue = settings["clipQueue"] ?? false
         }
+        if let shortcut = StateFiles.load(PasteShortcut.self, "paste-shortcut.json") { pasteShortcut = shortcut.validated }
         scanTools()
         // Devices are listed once and cached; they are listed again only when something changes: the system adds or
         // removes a HID service, an unlisted sender scrolls, a wake, or (without those callbacks) the slow safety check.
@@ -405,6 +415,21 @@ final class Engine {
         persistChanges()
     }
 
+    /// The keys that paste the clip queue's next copy; ⌃⌥V until the person picks others or none.
+    private(set) var pasteShortcut = PasteShortcut.standard
+
+    func setPasteShortcut(_ shortcut: PasteShortcut) {
+        guard shortcut != pasteShortcut else { return }
+        Events.setting("clip-shortcut", from: pasteShortcut.logText, to: shortcut.logText, by: "person")
+        pasteShortcut = shortcut
+        save(shortcut, as: "paste-shortcut.json") { L("Couldn’t save settings: %@", $0) }
+    }
+
+    func setClipQueue(_ on: Bool) {
+        Events.setting("clip-queue", from: Events.onOff(clipQueue), to: Events.onOff(on), by: "person")
+        clipQueue = on
+    }
+
     func setShareClipboard(_ on: Bool) {
         Events.setting("clipboard", from: Events.onOff(shareClipboard), to: Events.onOff(on), by: "person")
         shareClipboard = on
@@ -564,7 +589,7 @@ final class Engine {
 
     private func persistSettings() {
         save(["showIcon": showIcon, "matchSettings": matchSettings,
-              "clipboard": shareClipboard, "showDock": showDock], as: "settings.json") { L("Couldn’t save settings: %@", $0) }
+              "clipboard": shareClipboard, "showDock": showDock, "clipQueue": clipQueue], as: "settings.json") { L("Couldn’t save settings: %@", $0) }
     }
 
     func start(prompt: Bool = true) {

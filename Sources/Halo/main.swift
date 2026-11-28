@@ -46,7 +46,7 @@ Device.unnamed = L("Unnamed Device")
 // A flag this binary does not know would otherwise start a second copy of the whole app, event tap included; an agent
 // trying `--help` gets the usage instead.
 let knownFlags: Set<String> = ["--events", "--watch", "--for", "--since", "--until", "--kind", "--json", "--observe", "--diagnostics", "--set", "--record", "--audio-check", "--link-check", "--probe",
-                               "--peer", "--pair", "--unpair", "--loopback", "--render", "--render-docs", "--smoke", "--general", "--uninstall"]
+                               "--peer", "--pair", "--unpair", "--loopback", "--render", "--render-docs", "--preview-shelf", "--smoke", "--general", "--uninstall"]
 // The event log's options mean nothing alone, and a bare `Halo --since 2h` must not start the app.
 let eventOptions: Set<String> = ["--since", "--until", "--kind", "--json", "--for"]
 let eventsAsked = CommandLine.arguments.contains("--events") || CommandLine.arguments.contains("--watch")
@@ -73,6 +73,8 @@ if eventsAsked {
 } else if CommandLine.arguments.contains("--render-docs") {
     _ = NSApplication.shared
     exit(DocsRender.run(CommandLine.arguments))
+} else if CommandLine.arguments.contains("--preview-shelf") {
+    ShelfPreview.run()
 } else if CommandLine.arguments.contains("--peer") {
     PeerMode.run(CommandLine.arguments)
 } else if CommandLine.arguments.contains("--probe") {

@@ -17,7 +17,7 @@ the battery's readings.
   the line is dated when it went missing and written a minute or two later.
 - `battery`: `reading` (first this run; for a speaker or headphones also after each reconnect) and `changed` (`from`
   is the previous percent), with `percent`, `charging` and `source` (`registry`, `ble` or `bluetoothd`).
-- `setting`: `reverse`, `speed`, `speaker-mic`, `match-settings`, `clipboard`, with `from`, `to` and `by` (`person`,
+- `setting`: `reverse`, `speed`, `speaker-mic`, `match-settings`, `clipboard`, `clip-queue`, `clip-shortcut`, with `from`, `to` and `by` (`person`,
   `agent`, `other Mac`, `pairing`).
 - `tool`: `present`, `started`, `stopped` (another program's scroll tap; `detail` says whether it can modify
   scrolling), `blocked` (`text` names the possible program or programs when a reversed device's direction was

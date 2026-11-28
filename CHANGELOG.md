@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0 (unreleased)
+
+- Clip Queue (off by default): copy a few things in a row, then click **Paste Next** or press Control + Option + V
+  to paste one at a time into the active app, in order. Text, images and files all count. When two or more copies
+  follow one another, a tag in the corner shows how many are left until they are pasted. Hover to preview, click to
+  keep it open; once the run is pasted it closes by itself. **Open Clip Queue** in the Halo menu opens it at any
+  time. Click a copy to put it on the clipboard, or drag it into another app (an image also drops into web pages and
+  apps built on them, such as Claude). Copies stay in memory for 30 minutes and are forgotten at sleep or lock. The
+  paste shortcut can be changed in Settings under Paste Next, or cleared to use only the shelf. With Share Clipboard
+  on and the queue on on both paired Macs, moving to the other Mac with Universal Control carries what is left of the
+  current run (up to 10 copies) over, ready to paste out in order there. The other Mac's row in the menu then says
+  how many came over and opens the shelf on them.
+
 ## 0.8.3 (2026-11-16)
 
 - Clearer battery alerts: low devices waiting to charge take priority, charging stays green, and updates use blue.

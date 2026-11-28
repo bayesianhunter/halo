@@ -13,6 +13,8 @@ Only the latest release is supported. Fixes ship as a new release through the in
 - **Accessibility.** Halo needs Accessibility permission to install an event tap on scroll events, which is how it
   reverses scrolling per device. The tap sees scroll events only, never key presses. While an agent records
   (`--diagnostics --record`), the last 512 scroll events are kept in memory for the diagnostics export.
+  With **Clip Queue** on, Halo also uses it to press ⌘V when you click **Paste Next** or use its shortcut, and to ask
+  the app in front which window has focus and which sheets it shows (see below).
 - **Bluetooth.** Halo reads battery levels through the standard Battery Service of devices that are already
   connected. It does not pair or connect to anything new.
 - **Local network.** Only after you pair with another Mac (see below).
@@ -71,24 +73,78 @@ that apps mark as transient, auto-generated or relayed from another device (the 
 sent. Items a password manager marks as concealed **are** sent, because you may mean to paste that password on the
 other Mac; the other Mac keeps the concealed marker, shows only "Password · Hidden" in its menu, and clears its
 clipboard after 90 seconds (or at sleep or lock) if nothing replaced it. A password copied from an ordinary app
-carries no marker and is treated as text. Received contents stay in memory only and are written to the clipboard as
+carries no marker and is treated as text. Halo discards a read if the clipboard changes while it is taking the copy's
+data and privacy markers. Received contents stay in memory only and are written to the clipboard as
 current-host-only (so Universal Clipboard does not pass them on). At sleep, lock, when sharing is turned off or when
 you unpair, Halo drops everything it holds from the other Mac (received, waiting or half-arrived contents), and
 clears a concealed password it wrote if the clipboard still holds it. Text or an image it already wrote to the
 clipboard stays there, like anything else you copied, until something replaces it. Logs record only types and sizes.
 
+## Clip queue
+
+Off until you turn it on in **General**; it works with or without a paired Mac. While it is on, Halo checks the
+clipboard's change count twice a second (macOS has no notification for it). Copies that replace one another between
+checks can be missed. Halo keeps up to 10 copies and 64 MB, each for 30 minutes, in memory only. The same
+markers as above keep transient, auto-generated and relayed items out, and a concealed password is never kept.
+A copy Halo puts back on the clipboard is not taken in again. A clip from the other Mac that Halo writes to the
+clipboard is kept like a copy, marked with that Mac's name, and written back as current-host-only, as it was the
+first time. At sleep, lock or when the switch goes off, everything is dropped. Collecting resumes from the current
+clipboard after waking or unlocking, without picking up contents left while it was locked. A copy from the other
+Mac also goes whenever Halo drops what it holds from that Mac (above). An image's uncompressed TIFF is not kept
+beside its PNG, JPEG or HEIC. Logs record only types and sizes.
+
+With **Share Clipboard** on on both Macs and the clip queue on on the other one (its snapshot says so), leaving this
+Mac through Universal Control carries more than the current clipboard: the copies of the latest run that were not
+pasted with the shortcut yet, up to 10, each with how long ago it was copied. Only what clipboard sharing carries
+goes (text, rich text, web text and an image as PNG; never files or a password), each copy at most 16 MB, one after
+another over the same encrypted link. The receiving Mac keeps up to 64 MB of an incoming batch, discarding its
+oldest parts first. If a batch goes under Earlier, the current local batch keeps priority for space. A copy that
+came from the other Mac is never sent back, and one already carried is not sent again. Turning the clip queue off or
+clearing it stops what is left of a batch still on its way. If the clipboard is to follow the batch on its own (a
+password, say), it is read when you leave, so something copied after coming back is not sent. The other Mac keeps
+them in its clip queue, marked with this Mac's name, and drops them as it drops anything else from here.
+
+The paste shortcut (⌃⌥V unless changed in Settings, or none) is registered as a single system hot key, so Halo is
+told of that combination and sees no other key. While a new shortcut is being recorded, Settings reads the keys
+typed into its own window only, and checks the new keys against the shortcuts macOS has turned on (the list in
+System Settings > Keyboard > Keyboard Shortcuts). Clicking **Paste Next** or pressing its shortcut puts the next
+copy on the clipboard and posts one ⌘V to the app that had focus when the paste was requested. If the app or its
+focused window changed, or the window cannot be confirmed, Halo cancels the paste before taking the entry out of the
+queue. Halo checks the window the accessibility query names against the app's on-screen window numbers and levels
+at the moment of the press: that window, which may be a floating panel, must be in front within its own level, with
+only its own sheets ahead of it. Windows of the app at other levels, such as a palette or picture-in-picture, do not
+stop a paste. If the app answers late while windows of several levels are showing, the paste is cancelled. Before
+⌘V the same window must still have focus and still be in front within its level; the focus is asked once more just
+before the copy is written to the clipboard, so a cancelled paste leaves the clipboard as it was. A switch made in
+the few milliseconds the clipboard takes to write is not caught: a move to another window of the same app then gets
+the paste, and a move to another app cancels it with the copy already on the clipboard. The panel preserves
+keyboard focus. A shortcut needs two of ⌃ ⌥ ⌘, or ⌃ or ⌘ with ⇧. It can still be one another app uses, in which case
+that app stops getting it. The expanded panel can appear in screenshots, recordings and screen sharing. Choose
+**Collapse Clip Queue** in the Halo menu to hide its previews before sharing. A copied file is kept as its path.
+An image dragged from the shelf also offers a file, for apps that take a dropped image only as a file (web pages, and apps
+built on them such as Chrome or Claude). It is written the first time an app the image is dragged over asks for it,
+in a folder readable only by this user under the user's temporary folder; the file is deleted when its copy leaves
+the queue, and the folder when Halo quits or starts.
+
 ## What is written to disk
 
 `~/Library/Application Support/Halo/`: settings and per-device rules, the event log (one file a day, kept 30 days;
 no scroll events, clipboard contents, key presses, pairing digits, serial numbers or Bluetooth addresses; devices
-appear under the same keyed IDs as in the export), and the latest diagnostics export. Device IDs in the export are
-an HMAC of the device identity with a random key kept on this Mac, so exports from different Macs cannot be linked
-by device. The pairing key is in the keychain.
+appear under the same keyed IDs as in the export), and the latest diagnostics export. An image dragged from the clip
+queue's shelf onto an app that asks for a file is the only clipboard content written, and only while its copy is in
+the queue (see above). Device IDs in the export are an HMAC of the device identity with a random key kept on this
+Mac, so exports from different Macs cannot be linked by device. The pairing key is in the keychain.
 
 ## Known limits
 
 - Halo uses private HID event functions to read which device sent a scroll; they are looked up at launch and Halo
   does not process events if they are missing. A macOS update can change them.
 - The clipboard trigger uses an undocumented Universal Control notification.
+- The clip queue confirms the paste window with a private accessibility function (`_AXUIElementGetWindow`), looked up
+  when first needed. If a macOS update removes it, **Paste Next** and its shortcut cancel the paste in any app that
+  reports a focused window, which is nearly every app; clicking a copy on the shelf still puts it on the clipboard.
+- The clip queue cannot see ⌘V, so copies pasted the ordinary way stay in it. The paste shortcut starts from the
+  latest run of copies (each within two minutes of the one before) and stops at its end; older copies stay on the
+  shelf to click.
 - The first release supports macOS 26 or later on Apple silicon. Automated tests run on macOS 26. Two-Mac
   Universal Control has been tested on macOS 27.2.
