@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## 0.9.0 (2026-11-28)
 
 - Clip Queue (off by default): copy a few things in a row, then click **Paste Next** or press Control + Option + V
   to paste one at a time into the active app, in order. Text, images and files all count. When two or more copies
