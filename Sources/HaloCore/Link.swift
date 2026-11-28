@@ -16,15 +16,22 @@ public struct LinkSnapshot: Codable, Equatable {
     public var clipboard: Bool
     /// The two sharing switches as last set on either Mac, so turning one on here turns it on there too.
     public var sharing: LinkSharing?
+    /// Whether the sender's clip queue is on, so a run of copies can be carried over to it as a batch. Absent from
+    /// a Halo without one.
+    public var clipQueue: Bool?
+    /// Whether manual clipboard replies carry the request ID. Older peers use an untagged reply.
+    public var clipRequestIDs: Bool?
 
     public init(computer: String, active: Bool, devices: [LinkDevice], settings: [LinkSetting] = [], clipboard: Bool = false,
-                sharing: LinkSharing? = nil) {
+                sharing: LinkSharing? = nil, clipQueue: Bool? = nil, clipRequestIDs: Bool? = nil) {
         self.computer = computer
         self.active = active
         self.devices = devices
         self.settings = settings
         self.clipboard = clipboard
         self.sharing = sharing
+        self.clipQueue = clipQueue
+        self.clipRequestIDs = clipRequestIDs
     }
 
     /// A setting named for two same-named devices on the peer says nothing about which one changed: its device list
@@ -48,6 +55,8 @@ public struct LinkSnapshot: Codable, Equatable {
         self.settings = Array(settings.compactMap(\.value).prefix(Self.maxDevices))
         clipboard = (try? c.decodeIfPresent(Bool.self, forKey: .clipboard)) ?? false
         sharing = try? c.decodeIfPresent(LinkSharing.self, forKey: .sharing)
+        clipQueue = try? c.decodeIfPresent(Bool.self, forKey: .clipQueue)
+        clipRequestIDs = try? c.decodeIfPresent(Bool.self, forKey: .clipRequestIDs)
     }
 }
 
@@ -297,9 +306,9 @@ public enum LinkMessage: Equatable {
     case clip(LinkClip)
     case clipChunk(LinkClipChunk)
     /// Asks for the sender's current clipboard, from the menu; answered only with the receiver's clipboard switch on.
-    case clipRequest
+    case clipRequest(UUID? = nil)
     /// Why a clipboard was not sent, as a `ClipDecline` raw value; one from a newer Halo may be unknown.
-    case clipDeclined(String)
+    case clipDeclined(String, requestID: UUID? = nil)
     /// Universal Control between the two Macs: one dropped the other's keyboard and pointer, or the other's input is
     /// stuck on its way over and later came back. See `LinkHandoff`.
     case handoff(LinkHandoff)
@@ -342,10 +351,11 @@ public enum LinkFrame {
         var clip: LinkClip?
         var chunk: LinkClipChunk?
         var reason: String?
+        var requestID: UUID?
         var handoff: LinkHandoff?
 
         init(type: String, pair: LinkPairing? = nil, proof: Data? = nil, peer: String? = nil, snapshot: LinkSnapshot? = nil, report: LinkCheck? = nil,
-             clip: LinkClip? = nil, chunk: LinkClipChunk? = nil, reason: String? = nil, handoff: LinkHandoff? = nil) {
+             clip: LinkClip? = nil, chunk: LinkClipChunk? = nil, reason: String? = nil, requestID: UUID? = nil, handoff: LinkHandoff? = nil) {
             self.type = type
             self.pair = pair
             self.proof = proof
@@ -355,6 +365,7 @@ public enum LinkFrame {
             self.clip = clip
             self.chunk = chunk
             self.reason = reason
+            self.requestID = requestID
             self.handoff = handoff
         }
 
@@ -371,6 +382,7 @@ public enum LinkFrame {
             clip = try? c.decodeIfPresent(LinkClip.self, forKey: .clip)
             chunk = try? c.decodeIfPresent(LinkClipChunk.self, forKey: .chunk)
             reason = try? c.decodeIfPresent(String.self, forKey: .reason)
+            requestID = try? c.decodeIfPresent(UUID.self, forKey: .requestID)
             handoff = try? c.decodeIfPresent(LinkHandoff.self, forKey: .handoff)
         }
     }
@@ -390,8 +402,8 @@ public enum LinkFrame {
         case .report(let report): envelope = Envelope(type: "report", report: report)
         case .clip(let clip): envelope = Envelope(type: "clip", clip: clip)
         case .clipChunk(let chunk): envelope = Envelope(type: "chunk", chunk: chunk)
-        case .clipRequest: envelope = Envelope(type: "clipRequest")
-        case .clipDeclined(let reason): envelope = Envelope(type: "clipDeclined", reason: reason)
+        case .clipRequest(let id): envelope = Envelope(type: "clipRequest", requestID: id)
+        case .clipDeclined(let reason, let id): envelope = Envelope(type: "clipDeclined", reason: reason, requestID: id)
         case .handoff(let handoff): envelope = Envelope(type: "handoff", handoff: handoff)
         case .unpaired: envelope = Envelope(type: "unpaired")
         }
@@ -444,10 +456,10 @@ public enum LinkFrame {
             guard let chunk = envelope.chunk else { throw Failure.unreadable(envelope.type) }
             return .clipChunk(chunk)
         case "clipRequest":
-            return .clipRequest
+            return .clipRequest(envelope.requestID)
         case "clipDeclined":
             guard let reason = envelope.reason else { throw Failure.unreadable(envelope.type) }
-            return .clipDeclined(String(reason.prefix(40)))
+            return .clipDeclined(String(reason.prefix(40)), requestID: envelope.requestID)
         case "handoff":
             // An event a newer Halo added is not this version's to act on.
             guard let handoff = envelope.handoff else { throw Failure.unreadable(envelope.type) }

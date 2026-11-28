@@ -277,6 +277,13 @@ extension AppDelegate {
             groups.universalControl.forEach(addRow)
         }
         menu.addItem(.separator())
+        if clipCollector.enabled {
+            if clipShelf.isPinned {
+                menu.addItem(withTitle: L("Collapse Clip Queue"), action: #selector(collapseClipQueue), keyEquivalent: "")
+            } else {
+                menu.addItem(withTitle: L("Open Clip Queue"), action: #selector(openClipQueue), keyEquivalent: "")
+            }
+        }
         if let version = updates.waiting {
             // A plain menu line marked with a blue up arrow, matching the update point. Clicking opens
             // Sparkle's window: what's new, and Install.
@@ -290,6 +297,9 @@ extension AppDelegate {
         menu.addItem(withTitle: L("Quit %@", Brand.name), action: #selector(quit), keyEquivalent: "q")
         for item in menu.items where item.action != nil && item.target == nil { item.target = self }
     }
+
+    @objc private func openClipQueue() { clipShelf.open() }
+    @objc private func collapseClipQueue() { clipShelf.collapse() }
 
     private func addHeader(_ title: String, identity: String? = nil, trailing: String? = nil) {
         let item = NSMenuItem()
@@ -384,15 +394,25 @@ extension AppDelegate {
 
     /// In the paired Mac's group, one row: what last came over from it, a picture or the first line of text. Clicking
     /// it pulls the other Mac's clipboard as it is now, for when a copy did not follow; offline, it puts the last one
-    /// back. Before anything came over it just offers to pull.
+    /// back. Before anything came over it just offers to pull. When a run of copies came over together and two or
+    /// more are still to paste, the row says how many and opens the shelf, where they are, instead.
     private func addClipboardRows(peer: String) {
         guard clipboard.enabled else { return }
         let canPull = link.online && clipboard.peerClipboard == true
+        let onShelf = clipboard.received?.queued == true && clipCollector.enabled
+            ? clipCollector.queue.pending.filter { $0.payload.from != nil }.count : 0
         let row: DeviceRowView
-        if let received = clipboard.received {
-            let age = Date().timeIntervalSince(received.at) < 60 ? L("Just now") : Language.current.dateText(received.at)
+        if let received = clipboard.received, onShelf >= 2 {
+            let age = Language.current.ageText(received.at)
+            let title = received.title
+            row = DeviceRowView(symbol: "doc.on.clipboard", title: title, facts: [L("%ld copies in the corner", onShelf), age],
+                                isOn: nil, accessory: L("Show"), chevron: false, thumbnail: received.thumbnail)
+            row.toolTip = L("Click to open them in the corner of the screen")
+            row.onClick = { [weak self] in self?.clipShelf.open() }
+        } else if let received = clipboard.received {
+            let age = Language.current.ageText(received.at)
             let size = received.pixels.map { "\(Int($0.width))×\(Int($0.height))" }
-            let title = received.concealed ? L("Password · Hidden") : received.text ?? (received.thumbnail != nil ? L("Image") : L("Clipboard"))
+            let title = received.concealed ? L("Password · Hidden") : received.title
             // The click does one of two things, so the row says which: online it fetches what is there now,
             // offline it puts this one back.
             row = DeviceRowView(symbol: "doc.on.clipboard", title: title, facts: [size, age].compactMap { $0 }, isOn: nil,
@@ -403,9 +423,11 @@ extension AppDelegate {
         } else {
             return
         }
-        row.onClick = { [weak self] in
-            guard let self else { return }
-            canPull ? self.clipboard.fetch() : self.clipboard.reuse()
+        if onShelf < 2 {
+            row.onClick = { [weak self] in
+                guard let self else { return }
+                canPull ? self.clipboard.fetch() : self.clipboard.reuse()
+            }
         }
         let item = NSMenuItem()
         item.view = row

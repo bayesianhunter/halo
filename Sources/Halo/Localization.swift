@@ -56,6 +56,11 @@ enum Language: String, CaseIterable {
         return formatter.string(from: date)
     }
 
+    /// "Just now" for the last minute, else as `dateText`.
+    func ageText(_ date: Date) -> String {
+        Date().timeIntervalSince(date) < 60 ? L("Just now") : dateText(date)
+    }
+
     private static func bundle(for language: Language) -> Bundle {
         guard language != .system, let path = Bundle.main.path(forResource: language.rawValue, ofType: "lproj"),
               let bundle = Bundle(path: path) else { return .main }

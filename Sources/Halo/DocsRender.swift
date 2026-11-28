@@ -27,6 +27,7 @@ enum DocsRender {
                           to: folder.appendingPathComponent("pair-\(mac)-\(suffix).png"))
                 }
                 write(sharing(), appearance: appearance, to: folder.appendingPathComponent("sharing-\(suffix).png"))
+                write(shelf(), appearance: appearance, to: folder.appendingPathComponent("shelf-\(suffix).png"))
                 writeIcons(appearance: appearance, dark: suffix == "dark", to: folder)
             }
         }
@@ -118,6 +119,34 @@ enum DocsRender {
         group.translatesAutoresizingMaskIntoConstraints = false
         group.widthAnchor.constraint(equalToConstant: 420).isActive = true
         return stack([AppDelegate.sectionLabel(L("Sharing Between Macs")), group], inset: 0, spacing: 8)
+    }
+
+    /// The clip queue's shelf, open on a batch of three with its next copy marked and an earlier copy folded away.
+    private static func shelf() -> NSView {
+        let shot = NSImage(size: NSSize(width: 64, height: 40), flipped: false) { rect in
+            NSColor.systemTeal.withAlphaComponent(0.35).setFill()
+            rect.fill()
+            NSColor.systemTeal.setFill()
+            NSRect(x: 6, y: 6, width: 30, height: 4).fill()
+            NSRect(x: 6, y: 14, width: 44, height: 4).fill()
+            return true
+        }
+        let now = Date()
+        func entry(_ title: String?, _ ago: TimeInterval, thumbnail: NSImage? = nil, from: String? = nil) -> ClipCollector.Queue.Entry {
+            ClipCollector.Queue.Entry(at: now.addingTimeInterval(-ago), bytes: 1,
+                                      payload: ClipCopy(items: [], from: from, title: title, thumbnail: thumbnail))
+        }
+        var queue = ClipCollector.Queue()
+        queue.add(entry("Halo 0.9.0", 600))
+        queue.add(entry(nil, 50, thumbnail: shot))
+        queue.add(entry("brew install --cask bayesianhunter/tap/halo", 30))
+        queue.add(entry(nil, 5, thumbnail: shot, from: "MacBook Air"))
+        let view = ShelfView()
+        view.presentation = .pinned
+        view.render(entries: queue.entries, pending: Set(queue.pending.map(\.id)))
+        view.layoutSubtreeIfNeeded()
+        view.setFrameSize(view.fittingSize)
+        return view
     }
 
     /// The Devices page: batteries with how long they last.

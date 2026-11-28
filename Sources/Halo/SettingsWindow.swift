@@ -143,16 +143,34 @@ extension AppDelegate {
             self.sharingChanged()
             // Reading the clipboard without a paste counts as programmatic access, which macOS may ask about. Read it
             // once now, so that question comes while the person is at this Mac, not when they leave it.
-            if on { self.clipboard.prime() }
+            if on { ClipboardAccess.prime() }
         }
-        clipDetail.lineBreakMode = .byTruncatingTail
-        clipDetail.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let clip = settingRow(title: L("Share Clipboard"), detail: nil, control: clipSwitch, detailField: clipDetail, symbol: "doc.on.clipboard")
         clip.toolTip = L("When Universal Control moves the pointer to the other Mac, text or an image you copied here goes ahead of you, ready for ⌘V there. It’s kept in memory only, never written to disk.")
+        queueSwitch.setOn(engine.clipQueue)
+        queueSwitch.onChange = { [weak self] on in
+            guard let self else { return }
+            self.engine.setClipQueue(on)
+            if on { ClipboardAccess.prime() }
+            self.clipCollector.enabled = on
+            // The other Mac carries a run of copies over only to a queue that is on.
+            self.link.snapshotChanged()
+            self.renderLink()
+            self.showShortcutRow(animated: true)
+        }
+        let queue = settingRow(title: L("Clip Queue"), detail: nil, control: queueSwitch, detailField: queueDetail, symbol: "square.stack")
+        queue.toolTip = L("Keeps copies in memory for 30 minutes. Copy two or more in a row and a tag appears in the corner; click it, then click Paste Next or use the shortcut shown there.")
+        shortcutRecorder.text = clipCollector.shortcutText
+        shortcutRecorder.onRecording = { [weak self] on in self?.clipCollector.hotKeyPaused = on }
+        shortcutRecorder.onChange = { [weak self] combo in self?.setPasteShortcut(combo) }
+        let shortcut = settingRow(title: L("Paste Next"), detail: nil, control: shortcutRecorder, detailField: shortcutDetail, symbol: "keyboard")
+        shortcut.toolTip = L("Click the field and press new keys. Delete or × clears the shortcut. The Paste Next button in the corner still works.")
+        shortcutRow = shortcut
         let tools = DisclosureRow(title: L("Other Scroll Apps"), content:
             footnote(L("Halo pauses while another scroll-reversing app is running and resumes when it quits.")))
         tools.onChange = { [weak self] _ in self?.fitWindow(animated: true) }
-        let local = ListGroup(rows: [login, icon, dock, language, access])
+        let local = ListGroup(rows: [login, icon, dock, language, access, queue, shortcut])
+        localGroup = local
         let sharing = sectionLabel(L("Sharing Between Macs"))
         let group = ListGroup(rows: [other, match, clip])
         sharingGroup = group
@@ -168,7 +186,26 @@ extension AppDelegate {
             body.setCustomSpacing(Self.sectionSpacing, after: tools)
         }
         showSharingRows()
+        showShortcutRow(animated: false)
         return result
+    }
+
+    /// The shortcut belongs to the clip queue, so it shows only while the queue is on.
+    func showShortcutRow(animated: Bool) {
+        guard let row = shortcutRow, let group = localGroup, row.isHidden == engine.clipQueue else { return }
+        group.show(row, engine.clipQueue)
+        if animated { fitWindow(animated: true) }
+    }
+
+    /// A combination the recorder took, or nil for none. ⌃⌥V itself is kept as the standard one, so it stays the V key
+    /// if the keyboard layout changes.
+    private func setPasteShortcut(_ combo: KeyCombo?) {
+        var shortcut = combo.map(PasteShortcut.custom) ?? .none
+        if combo == KeyLayout.standardCombo { shortcut = .standard }
+        engine.setPasteShortcut(shortcut)
+        clipCollector.shortcut = shortcut
+        shortcutRecorder.text = clipCollector.shortcutText
+        renderLink()
     }
 
     /// The General page's pairing row: what the link is doing and the one action that fits.
@@ -217,17 +254,22 @@ extension AppDelegate {
             }
         }
         if linkDetail.attributedStringValue != detail { linkDetail.attributedStringValue = detail }
-        let clipText: NSAttributedString
-        if link.peer != nil, engine.shareClipboard, clipboard.peerClipboard == false {
-            clipText = plain(L("Waiting for the other Mac to turn this on"), .secondaryLabelColor)
-        } else if engine.shareClipboard, clipboard.readNeedsSettings {
-            // Anything but "always allow" would leave a question waiting on the Mac the person just left.
-            clipText = plain(L("Allow Halo to always read the clipboard in System Settings"), .systemOrange)
-        } else {
-            clipText = plain("", .secondaryLabelColor)
+        let note = { (field: NSTextField, text: NSAttributedString) in
+            if field.attributedStringValue != text { field.attributedStringValue = text }
+            field.isHidden = text.length == 0
         }
-        if clipDetail.attributedStringValue != clipText { clipDetail.attributedStringValue = clipText }
-        clipDetail.isHidden = clipText.length == 0
+        let blank = plain("", .secondaryLabelColor)
+        // Anything but "always allow" would leave a question waiting on the Mac the person just left.
+        let readNote = ClipboardAccess.readNeedsSettings
+            ? plain(L("Allow Halo to always read the clipboard in System Settings"), .systemOrange) : blank
+        if link.peer != nil, engine.shareClipboard, clipboard.peerClipboard == false {
+            note(clipDetail, plain(L("Waiting for the other Mac to turn this on"), .secondaryLabelColor))
+        } else {
+            note(clipDetail, engine.shareClipboard ? readNote : blank)
+        }
+        note(queueDetail, engine.clipQueue ? readNote : blank)
+        note(shortcutDetail, engine.clipQueue && clipCollector.hotKeyTaken
+            ? plain(L("Another app uses these keys; pick others"), .systemOrange) : blank)
         if linkButton.title != title { linkButton.title = title }
         linkButton.action = action
         showSharingRows()
@@ -314,7 +356,7 @@ extension AppDelegate {
             self.pairingChoice = (match.state == .on, clip.state == .on)
             // As when the switch is flipped by hand: macOS may ask about reading the clipboard, and the person is here
             // now, which they may not be when the pairing completes.
-            if clip.state == .on { self.clipboard.prime() }
+            if clip.state == .on { ClipboardAccess.prime() }
             self.link.startPairing()
         }
     }
