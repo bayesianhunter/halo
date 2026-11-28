@@ -10,7 +10,7 @@
 
 <p align="center"><sub>macOS 26+ · Apple silicon · GPL-3.0 · <a href="https://github.com/bayesianhunter/halo/releases">Download</a></sub></p>
 
-https://github.com/user-attachments/assets/2aa22e10-7f1d-403d-aee5-70ea875cea0b
+https://github.com/user-attachments/assets/d9dc6cd1-db1e-43bd-97e0-926625c4045d
 
 <h2 id="on-your-mac">On your Mac</h2>
 
