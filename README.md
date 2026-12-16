@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/7f807bc7-1e4c-4b22-a7e2-3fae896ff1a8
 
 <p><strong>Speakers stay speakers.</strong> Keep macOS from using your Bluetooth speaker as the microphone, so music stays at full quality.</p>
 
-<p><strong>Paste a few things in order.</strong> Turn on <strong>Settings → General → Clip Queue</strong>, copy a few things in a row, then press Control + Option + V or click <strong>Paste Next</strong> to paste them one at a time, in the order you copied them. Text, images and files all work. Copies stay in memory for 30 minutes and are forgotten at sleep or lock.</p>
+<p><strong>Paste a few things in order.</strong> Turn on <strong>Settings → Clip Queue</strong>, copy a few things in a row, then press Control + Option + V or click <strong>Paste Next</strong> to paste them one at a time, in the order you copied them. Text, images and files all work. Copies stay in memory for 30 minutes and are forgotten at sleep or lock.</p>
 
 <p align="center">
   <picture>
@@ -126,7 +126,7 @@ Run halo --diagnostics and show me the devices before changing any settings.</co
 
 <p>Halo keeps its data in one folder, <code>~/Library/Application Support/Halo</code>, beside its preferences and the caches macOS keeps for every app. It doesn’t start at login unless you turn that on, and it links the Agent Skill only when you ask.</p>
 
-<p><strong>Settings → General → Uninstall Halo…</strong> lists everything Halo has put on your Mac, then takes it all away: it unpairs (telling the other Mac if it’s connected), deletes the pairing key, turns off Open at Login, removes its Agent Skill links, moves its files and the app to the Trash, and quits. Anything it couldn’t remove, it tells you. macOS keeps its own lists in Privacy &amp; Security and Notifications until you remove Halo there, so Halo opens Privacy &amp; Security on its way out.</p>
+<p><strong>Settings → About → Uninstall Halo…</strong> lists everything Halo has put on your Mac, then takes it all away: it unpairs (telling the other Mac if it’s connected), deletes the pairing key, turns off Open at Login, removes its Agent Skill links, moves its files and the app to the Trash, and quits. Anything it couldn’t remove, it tells you. macOS keeps its own lists in Privacy &amp; Security and Notifications until you remove Halo there, so Halo opens Privacy &amp; Security on its way out.</p>
 
 <p>Installed with Homebrew? Uninstall in Halo, then run <code>brew uninstall --cask halo</code>. <code>halo --uninstall</code> prints the same list without removing anything.</p>
 
@@ -150,7 +150,7 @@ Run halo --diagnostics and show me the devices before changing any settings.</co
 
 <h3>How do I paste several copied items in order on a Mac?</h3>
 
-<p>The Mac clipboard holds only the latest copy. Turn on <strong>Settings → General → Clip Queue</strong> in Halo: each copy joins a queue, a tag in the corner of the screen shows how many are waiting when you copy several in a row, and Control + Option + V pastes the next one into the app you are in. Click a copy to put it back on the clipboard, or drag it into another app. The shortcut can be changed or turned off in Settings. Halo needs macOS’s permission to read the clipboard; if it is missing, Settings says so.</p>
+<p>The Mac clipboard holds only the latest copy. Turn on <strong>Settings → Clip Queue</strong> in Halo: each copy joins a queue, a tag in the corner of the screen shows how many are waiting when you copy several in a row, and Control + Option + V pastes the next one into the app you are in. Click a copy to put it back on the clipboard, or drag it into another app. The shortcut can be changed or turned off in Settings. Halo needs macOS’s permission to read the clipboard; if it is missing, Settings says so.</p>
 
 <h3>Can my AI agent check or change my peripherals?</h3>
 
@@ -166,7 +166,7 @@ Run halo --diagnostics and show me the devices before changing any settings.</co
 
 <h2 id="privacy">Privacy</h2>
 
-<p>Halo talks only to the Mac you pair with and, if you allow it, checks halo.liuzhekan.com for updates once a day. No keystrokes, screen content or microphone audio is recorded. Shared clipboard contents and Clip Queue copies stay in memory, not in a history on disk. <a href="SECURITY.md">Security and privacy details</a>.</p>
+<p>Halo talks only to the Mac you pair with and, if you allow it, checks halo.liuzhekan.com for updates once a day. No keystrokes, screen content or microphone audio is recorded. Shared clipboard contents and Clip Queue copies stay in memory, not in a history on disk. Turning on <b>Let Agents Read and Clear Clip Queue</b> in Settings → Clip Queue lets agents use <code>halo --clips</code> to list copies, read a copy or clear the entire queue. The Clip Queue shelf and Halo’s menu show when an agent last read or cleared it. <a href="SECURITY.md">Security and privacy details</a>.</p>
 
 <details>
 <summary>Build from source</summary>

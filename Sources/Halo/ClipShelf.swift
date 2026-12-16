@@ -57,7 +57,8 @@ final class ClipShelf {
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let margin: CGFloat = 14
         shelf.shortcut = collector.hotKeyTaken ? nil : collector.combo.map(KeyLayout.readableText)
-        shelf.render(entries: queue.entries, pending: Set(pending.map(\.id)), maxHeight: visible.height - 2 * margin)
+        shelf.render(entries: queue.entries, pending: Set(pending.map(\.id)), maxHeight: visible.height - 2 * margin,
+                     agentNote: collector.agentNote, readByAgent: collector.readByAgent)
         show(in: visible, margin: margin)
     }
 
@@ -176,9 +177,9 @@ enum ShelfPreview {
         app.setActivationPolicy(.accessory)
         let now = Date()
         var queue = ClipCollector.Queue()
-        for (title, ago) in [("Halo 0.9.0", 600.0), ("brew install --cask bayesianhunter/tap/halo", 30), ("git status", 20), ("Meeting at 3 pm", 5)] {
+        for (title, ago) in [("Halo 0.9.1", 600.0), ("brew install --cask bayesianhunter/tap/halo", 30), ("git status", 20), (nil, 12), ("Meeting at 3 pm", 5)] {
             queue.add(.init(at: now.addingTimeInterval(-ago), bytes: 1,
-                            payload: ClipCopy(items: [], from: nil, title: title, thumbnail: nil)))
+                            payload: ClipCopy(items: [], from: nil, title: title, thumbnail: nil, hidden: title == nil)))
         }
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let states: [ShelfView.Presentation] = [.collapsed, .preview, .pinned]
@@ -188,7 +189,9 @@ enum ShelfPreview {
                 let view = ShelfView()
                 view.appearance = NSAppearance(named: appearance)
                 view.presentation = state
-                view.render(entries: queue.entries, pending: Set(queue.pending.map(\.id)))
+                view.render(entries: queue.entries, pending: Set(queue.pending.map(\.id)),
+                            agentNote: L("An agent read %ld copies · %@", 2, now.formatted(date: .omitted, time: .shortened)),
+                            readByAgent: Set(queue.entries.filter { !$0.payload.hidden }.suffix(2).map(\.id)))
                 view.layoutSubtreeIfNeeded()
                 let size = view.fittingSize
                 let panel = ClipShelf.panel(for: view)
@@ -315,7 +318,8 @@ final class ShelfView: NSView {
     }
 
     /// Oldest at the top, as copied, so the next to paste is the first of the batch.
-    func render(entries: [ClipCollector.Queue.Entry], pending ids: Set<UUID>, maxHeight: CGFloat = .greatestFiniteMagnitude) {
+    func render(entries: [ClipCollector.Queue.Entry], pending ids: Set<UUID>, maxHeight: CGFloat = .greatestFiniteMagnitude,
+                agentNote: String? = nil, readByAgent: Set<UUID> = []) {
         let pending = ids.count
         let next = entries.firstIndex { ids.contains($0.id) }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -337,10 +341,10 @@ final class ShelfView: NSView {
         } else {
             summary = L("%ld to paste", pending)
         }
-        stack.addArrangedSubview(header(summary))
+        stack.addArrangedSubview(header(summary, agentNote: agentNote))
         var ordered: [ClipCard] = []
         func add(_ entry: ClipCollector.Queue.Entry, next: Bool, older: Bool) {
-            let card = makeCard(entry, next: next, older: older)
+            let card = makeCard(entry, next: next, older: older, read: readByAgent.contains(entry.id))
             kept[entry.id] = card
             ordered.append(card)
         }
@@ -373,9 +377,9 @@ final class ShelfView: NSView {
 
     func flash(_ id: UUID, _ text: String) { cards[id]?.flash(text) }
 
-    private func makeCard(_ entry: ClipCollector.Queue.Entry, next: Bool, older: Bool) -> ClipCard {
+    private func makeCard(_ entry: ClipCollector.Queue.Entry, next: Bool, older: Bool, read: Bool) -> ClipCard {
         let card = cards[entry.id] ?? ClipCard()
-        card.show(entry, next: next, older: older)
+        card.show(entry, next: next, older: older, read: read)
         let id = entry.id
         card.onPut = { [weak self] in self?.onPut?(id) }
         card.onRemove = { [weak self] in self?.onRemove?(id) }
@@ -412,7 +416,7 @@ final class ShelfView: NSView {
         stack.insertArrangedSubview(scroll, at: 1)
     }
 
-    private func header(_ summary: String) -> NSView {
+    private func header(_ summary: String, agentNote: String?) -> NSView {
         let title = NSTextField(labelWithString: L("Clip Queue"))
         title.font = .systemFont(ofSize: 13, weight: .semibold)
         let count = NSTextField(labelWithString: summary)
@@ -421,7 +425,16 @@ final class ShelfView: NSView {
         count.lineBreakMode = .byTruncatingTail
         count.toolTip = summary
         count.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let heading = NSStackView(views: [title, count])
+        var lines: [NSView] = [title, count]
+        if let agentNote {
+            let note = NSTextField(labelWithString: agentNote)
+            note.font = .systemFont(ofSize: 11)
+            note.textColor = .secondaryLabelColor
+            note.lineBreakMode = .byTruncatingTail
+            note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            lines.append(note)
+        }
+        let heading = NSStackView(views: lines)
         heading.orientation = .vertical
         heading.alignment = .leading
         heading.spacing = 2
@@ -573,7 +586,7 @@ final class ClipCard: NSView, NSDraggingSource {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    func show(_ entry: ClipCollector.Queue.Entry, next: Bool, older: Bool) {
+    func show(_ entry: ClipCollector.Queue.Entry, next: Bool, older: Bool, read: Bool = false) {
         let copy = entry.payload
         if let thumbnail = copy.thumbnail {
             thumb.image = thumbnail
@@ -588,9 +601,9 @@ final class ClipCard: NSView, NSDraggingSource {
             thumb.contentTintColor = .secondaryLabelColor
             symbolTile = true
         }
-        title.stringValue = copy.title ?? L("Image")
+        title.stringValue = copy.title ?? (copy.thumbnail != nil ? L("Image") : L("Clipboard"))
         let age = Language.current.ageText(entry.at)
-        detailText = [next ? L("First to Paste") : nil, age, copy.from].compactMap { $0 }.joined(separator: " · ")
+        detailText = [next ? L("First to Paste") : nil, age, copy.from, read ? L("Read by Agent") : nil].compactMap { $0 }.joined(separator: " · ")
         detail.stringValue = detailText
         // The next one stands out by a deeper fill and plain text, not by colour.
         detail.textColor = next ? .labelColor : .secondaryLabelColor

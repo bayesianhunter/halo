@@ -30,14 +30,13 @@ final class PillPicker: NSView {
     private var buttons: [NSButton] = []
     private let stack = NSStackView()
     private let thumb = PillThumb()
-    private static let segment = NSSize(width: 60, height: 24)
+    private static let segment = NSSize(width: 48, height: 24)
     private static func font(_ weight: NSFont.Weight) -> NSFont { .systemFont(ofSize: 12.5, weight: weight) }
-    /// Every segment is as wide as the longest title needs in bold, and never narrower than the 60 pt that fits Chinese.
-    private let segmentWidth: CGFloat
+    /// Each segment is as wide as its own title needs in bold, so five pages still clear the window buttons.
+    private let segmentWidths: [CGFloat]
 
     init(titles: [String]) {
-        let widest = titles.map { NSAttributedString(string: $0, attributes: [.font: Self.font(.semibold)]).size().width }.max() ?? 0
-        segmentWidth = max(Self.segment.width, ceil(widest) + 18)
+        segmentWidths = titles.map { max(Self.segment.width, ceil(NSAttributedString(string: $0, attributes: [.font: Self.font(.semibold)]).size().width) + 22) }
         super.init(frame: .zero)
         stack.spacing = 2
         stack.edgeInsets = NSEdgeInsets(top: 3, left: 3, bottom: 3, right: 3)
@@ -48,7 +47,7 @@ final class PillPicker: NSView {
             button.setAccessibilityLabel(title)
             button.setAccessibilityRole(.radioButton)
             button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(equalToConstant: segmentWidth).isActive = true
+            button.widthAnchor.constraint(equalToConstant: segmentWidths[index]).isActive = true
             button.heightAnchor.constraint(equalToConstant: Self.segment.height).isActive = true
             stack.addArrangedSubview(button)
             buttons.append(button)
@@ -58,13 +57,16 @@ final class PillPicker: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: content.leadingAnchor), stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
                                      stack.topAnchor.constraint(equalTo: content.topAnchor), stack.bottomAnchor.constraint(equalTo: content.bottomAnchor)])
-        let host = NSGlassEffectView()
-        host.cornerRadius = intrinsicContentSize.height / 2
-        host.contentView = content
-        host.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(host)
-        NSLayoutConstraint.activate([host.leadingAnchor.constraint(equalTo: leadingAnchor), host.trailingAnchor.constraint(equalTo: trailingAnchor),
-                                     host.topAnchor.constraint(equalTo: topAnchor), host.bottomAnchor.constraint(equalTo: bottomAnchor)])
+        // The titles sit above the glass, not inside it: glass recolours its content for what is behind the window,
+        // which turned unselected titles white on light glass.
+        let glass = NSGlassEffectView()
+        glass.cornerRadius = intrinsicContentSize.height / 2
+        for view in [glass, content] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+            NSLayoutConstraint.activate([view.leadingAnchor.constraint(equalTo: leadingAnchor), view.trailingAnchor.constraint(equalTo: trailingAnchor),
+                                         view.topAnchor.constraint(equalTo: topAnchor), view.bottomAnchor.constraint(equalTo: bottomAnchor)])
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.tabGroup)
         setAccessibilityLabel(L("Pages"))
@@ -74,8 +76,8 @@ final class PillPicker: NSView {
     required init?(coder: NSCoder) { nil }
 
     override var intrinsicContentSize: NSSize {
-        let count = CGFloat(buttons.count)
-        return NSSize(width: count * segmentWidth + (count - 1) * 2 + 6, height: Self.segment.height + 6)
+        let count = CGFloat(segmentWidths.count)
+        return NSSize(width: segmentWidths.reduce(0, +) + (count - 1) * 2 + 6, height: Self.segment.height + 6)
     }
 
     override func layout() {

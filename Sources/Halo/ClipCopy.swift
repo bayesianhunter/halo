@@ -10,30 +10,40 @@ final class ClipCopy {
     /// The paired Mac's name when the copy came from it.
     let from: String?
     /// For the shelf: the first line of text, a file's name, or nil for an image.
-    let title: String?
+    private let copiedTitle: String?
     let thumbnail: NSImage?
     let preparedDragImage: ImageDrag.Image?
+    /// Looks like a key: shown without its contents, and left out of a batch carried to the other Mac.
+    let hidden: Bool
 
     init(items: [[(type: String, data: Data)]], from: String?, title: String?, thumbnail: NSImage?,
-         preparedDragImage: ImageDrag.Image? = nil) {
+         preparedDragImage: ImageDrag.Image? = nil, hidden: Bool) {
         self.items = items
         self.from = from
-        self.title = title
-        self.thumbnail = thumbnail
+        copiedTitle = title
+        self.thumbnail = hidden ? nil : thumbnail
         self.preparedDragImage = preparedDragImage
+        self.hidden = hidden
     }
 
     /// A copied file stands in for text or a picture the copy does not have.
     convenience init(items: [[(type: String, data: Data)]], from: String?, preview: (title: String?, thumbnail: NSImage?),
-                     file: (title: String, icon: NSImage)? = nil, preparedDragImage: ImageDrag.Image? = nil) {
+                     file: (title: String, icon: NSImage)? = nil, preparedDragImage: ImageDrag.Image? = nil, hidden: Bool) {
         self.init(items: items, from: from, title: preview.title ?? file?.title, thumbnail: preview.thumbnail ?? file?.icon,
-                  preparedDragImage: preparedDragImage)
+                  preparedDragImage: preparedDragImage, hidden: hidden)
     }
 
-    /// Shown when there is no thumbnail.
-    var symbol: String { title != nil ? "text.alignleft" : "doc.on.clipboard" }
+    /// Looked up when shown, on the main thread, as the app's language can change.
+    var title: String? { hidden ? L("Key · Hidden") : copiedTitle }
 
-    func pasteboardItems() -> [NSPasteboardItem] { items.map(NSPasteboardItem.init) }
+    /// Shown when there is no thumbnail.
+    var symbol: String { hidden ? "lock.fill" : title != nil ? "text.alignleft" : "doc.on.clipboard" }
+
+    /// A hidden copy goes back marked as concealed, so clipboard histories that honour the marker leave it out.
+    func pasteboardItems() -> [NSPasteboardItem] {
+        let items = hidden ? items.map { $0 + [("org.nspasteboard.ConcealedType", Data())] } : items
+        return items.map(NSPasteboardItem.init)
+    }
 
     /// The image a drag offers as a file, for a copy that is one image and not a file.
     var dragImage: ImageDrag.Image? { ImageDrag.Image.single(items).flatMap { preparedDragImage ?? ImageDrag.Image($0) } }
@@ -42,7 +52,8 @@ final class ClipCopy {
     /// built on them (Chrome, Claude, Slack) take a dropped image only as a file, and a file promise does not reach
     /// them. The file is written only when an app asks for it during the drag (see `DragFiles`).
     func draggingWriters(id: UUID) -> [NSPasteboardWriting] {
-        guard dragImage != nil, let types = items.first else { return pasteboardItems() }
+        // A key goes as itself, with its mark: the image writer offers the raw types.
+        guard !hidden, dragImage != nil, let types = items.first else { return pasteboardItems() }
         return [ImageDrag(id: id, copy: self, types: types.map { .init($0.type) })]
     }
 }

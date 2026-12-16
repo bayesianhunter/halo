@@ -26,11 +26,34 @@ final class ClipContentTests: XCTestCase {
 
     func testOnlyTypesTheOtherMacTakesGo() {
         let text = Data("hi".utf8)
-        let carried = ClipContent.carried([("public.utf8-plain-text", text), ("public.file-url", text), ("com.app.own", text)],
+        let carried = ClipContent.carried([("public.utf8-plain-text", text), ("public.url", text), ("com.app.own", text)],
                                           fallbackPNG: nil)
         XCTAssertEqual(carried?.items.map(\.type), ["public.utf8-plain-text"])
         XCTAssertNil(carried?.image)
         XCTAssertNil(ClipContent.carried([("public.file-url", text)], fallbackPNG: nil), "a file stays here")
+    }
+
+    func testACopiedFileStaysHere() {
+        let name = Data("photo.png".utf8), url = Data("file:///.file/id=6571367.849734".utf8)
+        let finder = [("public.file-url", url), ("public.utf16-external-plain-text", name), ("public.utf8-plain-text", name)]
+        XCTAssertNil(ClipContent.carried(finder, fallbackPNG: nil), "not its name alone")
+        XCTAssertNil(ClipContent.carried(finder + [("com.apple.icns", Data([1]))], fallbackPNG: nil), "nor its icon")
+        XCTAssertFalse(ClipContent.isCopiedFile(["public.file-url", "public.png"]), "a picture beside the address")
+        XCTAssertFalse(ClipContent.isCopiedFile(["public.file-url", "public.html", "public.utf8-plain-text"]))
+        XCTAssertFalse(ClipContent.isCopiedFile(["public.utf8-plain-text", "com.apple.icns"]))
+        XCTAssertFalse(ClipContent.isCopiedFile(["public.file-url", "public.utf8-plain-text", "com.compuserve.gif"]))
+        let gif = ClipContent.carried([("public.file-url", url), ("public.utf8-plain-text", name), ("com.compuserve.gif", Data([7]))],
+                                      fallbackPNG: nil)
+        XCTAssertEqual(gif?.image, Data([7]), "the picture goes too, not the name alone")
+    }
+
+    func testAClipboardOfFilesOnlyStaysHere() {
+        let file = ["public.file-url", "public.utf8-plain-text", "com.apple.icns"]
+        XCTAssertTrue(ClipContent.holdsOnlyFiles([file]))
+        XCTAssertTrue(ClipContent.holdsOnlyFiles([file, ["public.file-url"]]), "several files")
+        XCTAssertFalse(ClipContent.holdsOnlyFiles([["public.file-url"], ["public.tiff"]]), "a picture beside the file")
+        XCTAssertFalse(ClipContent.holdsOnlyFiles([["public.file-url"], ["public.utf8-plain-text"]]), "text beside the file")
+        XCTAssertFalse(ClipContent.holdsOnlyFiles([]))
     }
 
     func testAPNGUnderAnAppsOwnTypeGoesAsPNGBeforeTheFallback() {

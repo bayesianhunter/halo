@@ -114,16 +114,18 @@ final class ClipboardShare {
         let from: String
         let at: Date
         let items: [(type: String, data: Data)]
-        /// The first line of text, for the menu; nil for a password.
+        /// The first line of text, for the menu; nil for a password or a key.
         let text: String?
         let thumbnail: NSImage?
         let pixels: NSSize?
         let concealed: Bool
+        /// What looks like an API key or a private key: pasted as it is, never shown.
+        var hidden = false
         /// The last copy of a batch the clip queue already holds: writing it is not a new copy for the queue.
         var queued = false
 
         /// What the menu calls it: its first line, else what kind of thing it is.
-        var title: String { text ?? (thumbnail != nil ? L("Image") : L("Clipboard")) }
+        var title: String { hidden ? L("Key · Hidden") : text ?? (thumbnail != nil ? L("Image") : L("Clipboard")) }
     }
 
     /// A password stays on the receiving Mac's clipboard this long, as password managers clear their own.
@@ -558,8 +560,8 @@ final class ClipboardShare {
         var concealed: Bool
     }
 
-    /// What may go to the other Mac: nothing an app only put there for a moment or that came in from another device;
-    /// else its text, rich text, web text and image, and whether it is a password.
+    /// What may go to the other Mac: nothing an app only put there for a moment, that came in from another device or
+    /// that is a copied file; else its text, rich text, web text and image, and whether it is a password.
     private func read(at count: Int) -> Result<Read, ClipDecline> {
         guard ClipboardAccess.readAllowed else { return .failure(.notAllowed) }
         let pasteboard = NSPasteboard.general
@@ -568,6 +570,11 @@ final class ClipboardShare {
         let types = pasteboard.types?.map(\.rawValue) ?? []
         guard !types.isEmpty else { return .failure(.empty) }
         guard ClipFilter.mayShare(types) else { return .failure(.privateContents) }
+        // Each item's own types: Finder also offers the icon as TIFF for the whole clipboard.
+        guard !ClipContent.holdsOnlyFiles(pasteboard.pasteboardItems?.map { $0.types.map(\.rawValue) } ?? []) else {
+            log?("clipboard holds a copied file: not sent")
+            return .failure(.empty)
+        }
         let items: [(type: String, data: Data)] = LinkClip.types.compactMap { type in
             types.contains(type) ? pasteboard.data(forType: .init(type)).map { (type, $0) } : nil
         }
@@ -588,11 +595,14 @@ final class ClipboardShare {
         let from = link.peer?.name ?? "", at = Date(), began = era.current
         log?("received clipboard: \(items.map { "\($0.type) \($0.data.count)" }.joined(separator: ", "))\(concealed ? " (concealed)" : "")")
         Self.work.async { [weak self] in
-            // A password gets no preview, here or in the menu.
-            let text = concealed ? nil : items.first { $0.type == "public.utf8-plain-text" }.flatMap { String(data: $0.data, encoding: .utf8) }
-            let image = concealed ? nil : items.first { $0.type == "public.png" }.flatMap { ClipPreview.image($0.data) }
+            // A password or a key gets no preview, here or in the menu.
+            let hidden = !concealed && ClipContent.holdsKey([items])
+            let shown = !concealed && !hidden
+            let text = shown ? items.first { $0.type == "public.utf8-plain-text" }.flatMap { String(data: $0.data, encoding: .utf8) } : nil
+            let image = shown ? items.first { $0.type == "public.png" }.flatMap { ClipPreview.image($0.data) } : nil
             let received = Received(from: from, at: at, items: items, text: text.flatMap(ClipContent.firstLine),
-                                    thumbnail: image?.thumbnail, pixels: image?.pixels, concealed: concealed, queued: queued)
+                                    thumbnail: image?.thumbnail, pixels: image?.pixels, concealed: concealed, hidden: hidden,
+                                    queued: queued)
             DispatchQueue.main.async {
                 // Forgotten (sleep, a locked screen, the switch, unpairing) while the preview was made: it stays forgotten.
                 guard let self, self.era.allows(began, enabled: self.enabled, locked: self.unavailable) else { return }

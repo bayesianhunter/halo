@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var menuRowsHeld = false
     var menuOpening = 0
     let pages = NSTabView()
-    let pagePicker = PillPicker(titles: [L("Devices"), L("General"), L("Diagnostics"), L("About")])
+    let pagePicker = PillPicker(titles: [L("Devices"), L("General"), L("Clip Queue"), L("Diagnostics"), L("About")])
     let devicesStack = NSStackView()
     var devicesSignature = ""
     let loginSwitch = MenuSwitch(isOn: false)
@@ -68,7 +68,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let shortcutRecorder = ShortcutRecorder()
     let shortcutDetail = NSTextField(labelWithString: "")
     var shortcutRow: NSView?
-    var localGroup: ListGroup?
+    let agentsSwitch = MenuSwitch(isOn: false)
+    let agentsDetail = NSTextField(labelWithString: "")
+    var agentsRow: NSView?
+    var queueGroup: ListGroup?
     let dockSwitch = MenuSwitch(isOn: false)
     let clipDetail = NSTextField(labelWithString: "")
     var remoteSnapshotExpanded = false
@@ -195,6 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             DragFiles.keep(self.clipCollector.queue.entries.map(\.id))
             self.clipShelf.update()
+            self.renderLink()
         }
         clipCollector.onKeyboardLayoutChanged = { [weak self] in
             guard let self else { return }
@@ -202,6 +206,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.renderLink()
         }
         clipCollector.log = { line in Events.record(EventRecord(kind: .clipboard, text: line)) }
+        clipCollector.server.log = clipCollector.log
+        clipCollector.server.answer = { [weak self] request in self?.answerClips(request) }
         clipCollector.shortcut = engine.pasteShortcut
         clipCollector.enabled = engine.clipQueue
         buildWindow()
@@ -558,6 +564,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         quitting = true
+        clipCollector.server.stop()
         DragFiles.keep([])
         stopMenuClickMonitors()
         Events.app("quit")

@@ -4,7 +4,7 @@ import HaloCore
 import ServiceManagement
 
 /// The Halo window: frosted glass over the desktop, a floating glass capsule in the title bar to switch between
-/// Devices, General, Diagnostics and About. Long pages scroll within the display.
+/// Devices, General, Clip Queue, Diagnostics and About. Long pages scroll within the display.
 extension AppDelegate {
     static let contentWidth: CGFloat = 520
     static let inset: CGFloat = 32
@@ -31,7 +31,7 @@ extension AppDelegate {
 
         pages.tabViewType = .noTabsNoBorder
         pages.drawsBackground = false
-        for (title, view) in [(L("Devices"), devicesTab()), (L("General"), generalTab()), (L("Diagnostics"), diagnosticsTab()), (L("About"), aboutTab())] {
+        for (title, view) in [(L("Devices"), devicesTab()), (L("General"), generalTab()), (L("Clip Queue"), clipQueueTab()), (L("Diagnostics"), diagnosticsTab()), (L("About"), aboutTab())] {
             let item = NSTabViewItem(identifier: title)
             item.view = view
             pages.addTabViewItem(item)
@@ -147,6 +147,24 @@ extension AppDelegate {
         }
         let clip = settingRow(title: L("Share Clipboard"), detail: nil, control: clipSwitch, detailField: clipDetail, symbol: "doc.on.clipboard")
         clip.toolTip = L("When Universal Control moves the pointer to the other Mac, text or an image you copied here goes ahead of you, ready for ⌘V there. It’s kept in memory only, never written to disk.")
+        let tools = DisclosureRow(title: L("Other Scroll Apps"), content:
+            footnote(L("Halo pauses while another scroll-reversing app is running and resumes when it quits.")))
+        tools.onChange = { [weak self] _ in self?.fitWindow(animated: true) }
+        let local = ListGroup(rows: [login, icon, dock, language, access])
+        let sharing = sectionLabel(L("Sharing Between Macs"))
+        let group = ListGroup(rows: [other, match, clip])
+        sharingGroup = group
+        sharingRows = [match, clip]
+        let result = page([local, sharing, group, tools])
+        if let body = (result as? SettingsScrollView)?.body as? NSStackView {
+            body.setCustomSpacing(Self.sectionSpacing, after: local)
+            body.setCustomSpacing(Self.sectionSpacing, after: group)
+        }
+        showSharingRows()
+        return result
+    }
+
+    private func clipQueueTab() -> NSView {
         queueSwitch.setOn(engine.clipQueue)
         queueSwitch.onChange = { [weak self] on in
             guard let self else { return }
@@ -166,34 +184,29 @@ extension AppDelegate {
         let shortcut = settingRow(title: L("Paste Next"), detail: nil, control: shortcutRecorder, detailField: shortcutDetail, symbol: "keyboard")
         shortcut.toolTip = L("Click the field and press new keys. Delete or × clears the shortcut. The Paste Next button in the corner still works.")
         shortcutRow = shortcut
-        let tools = DisclosureRow(title: L("Other Scroll Apps"), content:
-            footnote(L("Halo pauses while another scroll-reversing app is running and resumes when it quits.")))
-        tools.onChange = { [weak self] _ in self?.fitWindow(animated: true) }
-        let local = ListGroup(rows: [login, icon, dock, language, access, queue, shortcut])
-        localGroup = local
-        let sharing = sectionLabel(L("Sharing Between Macs"))
-        let group = ListGroup(rows: [other, match, clip])
-        sharingGroup = group
-        sharingRows = [match, clip]
-        let uninstallButton = NSButton(title: L("Uninstall…"), target: self, action: #selector(uninstallHalo))
-        uninstallButton.isEnabled = Self.canUninstall
-        let uninstall = ListGroup(rows: [settingRow(title: L("Uninstall Halo"), detail: L("Removes everything Halo put on this Mac"),
-                                                    control: uninstallButton, symbol: "trash")])
-        let result = page([pageTitle(L("General")), local, sharing, group, tools, uninstall])
-        if let body = (result as? SettingsScrollView)?.body as? NSStackView {
-            body.setCustomSpacing(Self.sectionSpacing, after: local)
-            body.setCustomSpacing(Self.sectionSpacing, after: group)
-            body.setCustomSpacing(Self.sectionSpacing, after: tools)
+        agentsSwitch.setOn(engine.agentsReadClips)
+        agentsSwitch.onChange = { [weak self] on in
+            guard let self else { return }
+            self.engine.setAgentsReadClips(on)
+            self.renderLink()
         }
-        showSharingRows()
+        let agents = settingRow(title: L("Let Agents Read and Clear Clip Queue"), detail: nil, control: agentsSwitch, detailField: agentsDetail,
+                                symbol: "terminal")
+        agents.toolTip = L("Agents can run Halo --clips outside their sandbox to list copies, read a copy or clear the entire queue. They can’t read hidden keys, but clearing the queue removes them too.")
+        agentsRow = agents
+        let group = ListGroup(rows: [queue, shortcut, agents])
+        queueGroup = group
+        let result = page([group])
         showShortcutRow(animated: false)
         return result
     }
 
-    /// The shortcut belongs to the clip queue, so it shows only while the queue is on.
+    /// The shortcut and the agents' switch belong to the clip queue, so they show only while the queue is on.
     func showShortcutRow(animated: Bool) {
-        guard let row = shortcutRow, let group = localGroup, row.isHidden == engine.clipQueue else { return }
-        group.show(row, engine.clipQueue)
+        guard let group = queueGroup else { return }
+        let rows = [shortcutRow, agentsRow].compactMap { $0 }.filter { $0.isHidden == engine.clipQueue }
+        guard !rows.isEmpty else { return }
+        rows.forEach { group.show($0, engine.clipQueue) }
         if animated { fitWindow(animated: true) }
     }
 
@@ -270,6 +283,8 @@ extension AppDelegate {
         note(queueDetail, engine.clipQueue ? readNote : blank)
         note(shortcutDetail, engine.clipQueue && clipCollector.hotKeyTaken
             ? plain(L("Another app uses these keys; pick others"), .systemOrange) : blank)
+        note(agentsDetail, engine.clipQueue && engine.agentsReadClips
+            ? clipCollector.agentNote.map { plain($0, .secondaryLabelColor) } ?? blank : blank)
         if linkButton.title != title { linkButton.title = title }
         linkButton.action = action
         showSharingRows()
@@ -576,7 +591,11 @@ extension AppDelegate {
         // Feedback beside updates: both are what someone comes to About for.
         let feedback = NSButton(title: L("Send Feedback…"), target: self, action: #selector(showFeedback(_:)))
         feedback.controlSize = .small
-        var buttons: [NSView] = [feedback]
+        let uninstall = NSButton(title: L("Uninstall Halo…"), target: self, action: #selector(uninstallHalo))
+        uninstall.controlSize = .small
+        uninstall.isEnabled = Self.canUninstall
+        uninstall.toolTip = L("Removes everything Halo put on this Mac")
+        var buttons: [NSView] = [feedback, uninstall]
         if updates.available {
             let button = NSButton(title: L("Check for Updates…"), target: updates, action: #selector(Updates.checkForUpdates(_:)))
             button.controlSize = .small

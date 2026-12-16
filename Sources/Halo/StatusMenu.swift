@@ -283,6 +283,11 @@ extension AppDelegate {
             } else {
                 menu.addItem(withTitle: L("Open Clip Queue"), action: #selector(openClipQueue), keyEquivalent: "")
             }
+            if let note = clipCollector.agentNote {
+                let item = NSMenuItem(title: note, action: nil, keyEquivalent: "")
+                item.isEnabled = false
+                menu.addItem(item)
+            }
         }
         if let version = updates.waiting {
             // A plain menu line marked with a blue up arrow, matching the update point. Clicking opens

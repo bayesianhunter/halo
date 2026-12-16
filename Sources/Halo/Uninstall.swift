@@ -21,8 +21,9 @@ extension AppDelegate {
         ["/opt/homebrew/Caskroom/halo", "/usr/local/Caskroom/halo"].contains { FileManager.default.fileExists(atPath: $0) }
     }
 
-    /// Registered to open at login, also when switched off in System Settings, where it waits for approval.
-    static var loginItemRegistered: Bool { SMAppService.mainApp.status != .notRegistered }
+    /// Registered to open at login, also when switched off in System Settings, where it waits for approval. A Halo
+    /// never registered reads as not found rather than not registered.
+    static var loginItemRegistered: Bool { [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) }
 
     /// What Uninstall would take away, one line each, as the confirmation lists it.
     func uninstallList() -> [String] {
@@ -107,7 +108,6 @@ extension AppDelegate {
         let trash = { (url: URL) throws in try FileManager.default.trashItem(at: url, resultingItemURL: nil) }
         failed += footprint.remove(footprint.present(), trash: trash).map(footprint.shown)
         if !Self.homebrew { failed += footprint.remove([Bundle.main.bundleURL], trash: trash).map(footprint.shown) }
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         if !failed.isEmpty {
             // Said, not swallowed: the confirmation promised all of it.
             let alert = NSAlert()
@@ -118,6 +118,8 @@ extension AppDelegate {
             NSApp.activate()
             alert.runModal()
         }
+        // After the alert: System Settings opening first would cover it, leaving Halo waiting on an alert no one sees.
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
         removeRewrittenPreferences()
         // At once: quitting the usual way would save settings, window state and Sparkle's last check again.
         exit(0)
@@ -146,7 +148,7 @@ enum UninstallList {
         lines.forEach { print("  \($0)") }
         print("""
 
-            Nothing was removed. To remove all of it, open Halo > Settings > General > Uninstall Halo…: it lists the
+            Nothing was removed. To remove all of it, open Halo > Settings > About > Uninstall Halo…: it lists the
             same, unpairs (telling the other Mac if it is connected), moves the files to the Trash and quits.\(AppDelegate.homebrew ? " Then run: brew uninstall --cask halo" : "")
             macOS keeps Halo in Privacy & Security (Accessibility, Bluetooth, Local Network) and in Notifications until
             it is removed there.

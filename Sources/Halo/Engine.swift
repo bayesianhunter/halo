@@ -77,6 +77,17 @@ final class Engine {
             persistSettings()
         }
     }
+    /// Whether `Halo --clips` may read the clip queue. Changed only by the person in Settings: `--set` and the paired
+    /// Mac never touch it.
+    var agentsReadClips = false {
+        didSet {
+            guard agentsReadClips != oldValue else { return }
+            if !agentsReadClips { agentReadEra.end() }
+            persistSettings()
+        }
+    }
+    /// Turning access back on does not revive reads that were in progress when it was revoked.
+    private(set) var agentReadEra = ClipEra()
     /// When each device's settings were last changed here or taken from the paired Mac, by `SettingSync` key.
     private(set) var settingChanges: [String: Date] = [:]
     var trusted = AXIsProcessTrusted()
@@ -168,6 +179,7 @@ final class Engine {
             shareClipboard = settings["clipboard"] ?? false
             showDock = settings["showDock"] ?? false
             clipQueue = settings["clipQueue"] ?? false
+            agentsReadClips = settings["agentsReadClips"] ?? false
         }
         if let shortcut = StateFiles.load(PasteShortcut.self, "paste-shortcut.json") { pasteShortcut = shortcut.validated }
         scanTools()
@@ -430,6 +442,11 @@ final class Engine {
         clipQueue = on
     }
 
+    func setAgentsReadClips(_ on: Bool) {
+        Events.setting("agents-read-clips", from: Events.onOff(agentsReadClips), to: Events.onOff(on), by: "person")
+        agentsReadClips = on
+    }
+
     func setShareClipboard(_ on: Bool) {
         Events.setting("clipboard", from: Events.onOff(shareClipboard), to: Events.onOff(on), by: "person")
         shareClipboard = on
@@ -589,7 +606,8 @@ final class Engine {
 
     private func persistSettings() {
         save(["showIcon": showIcon, "matchSettings": matchSettings,
-              "clipboard": shareClipboard, "showDock": showDock, "clipQueue": clipQueue], as: "settings.json") { L("Couldn’t save settings: %@", $0) }
+              "clipboard": shareClipboard, "showDock": showDock, "clipQueue": clipQueue,
+              "agentsReadClips": agentsReadClips], as: "settings.json") { L("Couldn’t save settings: %@", $0) }
     }
 
     func start(prompt: Bool = true) {

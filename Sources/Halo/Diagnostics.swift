@@ -126,6 +126,10 @@ enum DiagnosticsExport {
                                                   What happened: the event log, by default the last 24 hours
           Halo --watch [--kind battery,link] [--for 60]
                                                   Each event as it happens
+          Halo --clips [--json]                   What is in Clip Queue, oldest first (text cut at 2000 characters)
+          Halo --clips <id> [--json]              One copy in full; an image is written to a file and its path given
+          Halo --clips --clear                    Empty Clip Queue
+                                                  Requires Let Agents Read and Clear Clip Queue in Settings → Clip Queue
         Check, then export
           Halo --diagnostics --record [5-120]     Record scrolling for that many seconds (default 30)
           Halo --diagnostics --link-check         Check the connection to the other Mac

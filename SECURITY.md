@@ -70,19 +70,21 @@ Mac through Universal Control, Halo sends what you copied during this visit: pla
 16 MB. The other Mac can also ask for this Mac's current clipboard at any time (its menu has a button for it),
 whatever was copied and when, concealed passwords included; Halo answers unless this Mac's screen is locked. Items
 that apps mark as transient, auto-generated or relayed from another device (the nspasteboard.org markers) are never
-sent. Items a password manager marks as concealed **are** sent, because you may mean to paste that password on the
-other Mac; the other Mac keeps the concealed marker, shows only "Password · Hidden" in its menu, and clears its
-clipboard after 90 seconds (or at sleep or lock) if nothing replaced it. A password copied from an ordinary app
-carries no marker and is treated as text. Halo discards a read if the clipboard changes while it is taking the copy's
-data and privacy markers. Received contents stay in memory only and are written to the clipboard as
-current-host-only (so Universal Clipboard does not pass them on). At sleep, lock, when sharing is turned off or when
-you unpair, Halo drops everything it holds from the other Mac (received, waiting or half-arrived contents), and
-clears a concealed password it wrote if the clipboard still holds it. Text or an image it already wrote to the
-clipboard stays there, like anything else you copied, until something replaces it. Logs record only types and sizes.
+sent, and neither is a copied file (in Finder or another app): the clipboard then holds only the file's address on
+this Mac, its name and perhaps its icon, and Halo does not open the file. Items a password manager marks as concealed
+**are** sent, because you may mean to paste that password on the other Mac; the other Mac keeps the concealed marker,
+shows only "Password · Hidden" in its menu, and clears its clipboard after 90 seconds (or at sleep or lock) if
+nothing replaced it. A password copied from an ordinary app carries no marker and is treated as text. Halo discards a
+read if the clipboard changes while it is taking the copy's data and privacy markers. Received contents stay in
+memory only and are written to the clipboard as current-host-only (so Universal Clipboard does not pass them on). At
+sleep, lock, when sharing is turned off or when you unpair, Halo drops everything it holds from the other Mac
+(received, waiting or half-arrived contents), and clears a concealed password it wrote if the clipboard still holds
+it. Text or an image it already wrote to the clipboard stays there, like anything else you copied, until something
+replaces it. Logs record only types and sizes.
 
 ## Clip queue
 
-Off until you turn it on in **General**; it works with or without a paired Mac. While it is on, Halo checks the
+Off until you turn it on in **Clip Queue** settings; it works with or without a paired Mac. While it is on, Halo checks the
 clipboard's change count twice a second (macOS has no notification for it). Copies that replace one another between
 checks can be missed. Halo keeps up to 10 copies and 64 MB, each for 30 minutes, in memory only. The same
 markers as above keep transient, auto-generated and relayed items out, and a concealed password is never kept.
@@ -92,6 +94,36 @@ first time. At sleep, lock or when the switch goes off, everything is dropped. C
 clipboard after waking or unlocking, without picking up contents left while it was locked. A copy from the other
 Mac also goes whenever Halo drops what it holds from that Mac (above). An image's uncompressed TIFF is not kept
 beside its PNG, JPEG or HEIC. Logs record only types and sizes.
+
+A copy whose text looks like an API key or a private key (beginning `sk-` with digits in it, a GitHub token, an AWS
+access key ID, or a PEM or PGP private key) is kept but hidden: the shelf, and the menu on the Mac it arrives at,
+show **Key · Hidden** and no part of it, and the log notes only that it was hidden, with its types and sizes. It
+pastes, can be clicked and dragged like any copy. It never goes over in a batch (below), but if it is still the
+clipboard when you leave this Mac, or the other Mac asks for the clipboard, clipboard sharing sends it as it sends
+anything copied. When the clip queue puts it back on the clipboard (Paste Next, a click or a drag from the shelf), it
+adds the concealed marker, so clipboard sharing then sends it as a password and other clipboard histories that honour
+the marker leave it out. Recognition goes by these patterns only, so a key in another format is shown like any text.
+
+**Let Agents Read and Clear Clip Queue** in Settings → Clip Queue gives agents permission to list copies, read a copy
+and clear the entire queue with `Halo --clips`. This switch is off by default and appears only while Clip Queue is
+on. Neither `--set` nor the paired Mac can change it. The command asks the running app over a Unix socket,
+`clips.sock` in Halo's folder, which exists only while the clip queue is on (and Halo is running) and which only this
+user can open; Halo answers only a process that is the same Halo (it checks the code signature of the other end) and
+checks the switch on every request. Before sending a list or a copy, Halo checks again. It discards the reply if
+access was revoked, the queue was turned off, the Mac locked or any requested copy left the queue while the
+reply was being prepared. Each answered request is noted in the event log with the copies' kinds and sizes, never
+their contents, and shown without a notification: the shelf, Halo's menu and the switch's row say when an agent last
+read or cleared the queue, and the shelf marks each copy whose content an agent saw. These traces go with the copies
+(at lock, sleep, a clear, or after 30 minutes). A listing cuts each text at 2,000 characters; reading one copy gives up to 1,000,000. A copy is named by at
+least 4 characters of its id, so a row number cannot name another copy by chance. A copy hidden as a key is listed
+only as a key, with its types and sizes, and is never read out; text converted from rich or web text is scanned again
+and withheld the same way if it then looks like a key. A copied file is given as its path, and Halo does not open it.
+An image is written to a file only when that one copy is read, in the same folder and with the same lifetime as an
+image dragged from the shelf. Reading changes nothing: not the clipboard, the run the shortcut pastes, what was
+carried to the other Mac, or how long a copy stays. Like Clear on the shelf, `Halo --clips --clear` removes every
+copy from the queue, including hidden keys. Software already running as you could change Halo's settings or read
+the clipboard itself. A copy marked as read by an agent that you did not ask to read it means something else ran
+`Halo --clips`; turn the switch off.
 
 With **Share Clipboard** on on both Macs and the clip queue on on the other one (its snapshot says so), leaving this
 Mac through Universal Control carries more than the current clipboard: the copies of the latest run that were not
@@ -131,8 +163,8 @@ the queue, and the folder when Halo quits or starts.
 `~/Library/Application Support/Halo/`: settings and per-device rules, the event log (one file a day, kept 30 days;
 no scroll events, clipboard contents, key presses, pairing digits, serial numbers or Bluetooth addresses; devices
 appear under the same keyed IDs as in the export), and the latest diagnostics export. An image dragged from the clip
-queue's shelf onto an app that asks for a file is the only clipboard content written, and only while its copy is in
-the queue (see above). Device IDs in the export are an HMAC of the device identity with a random key kept on this
+queue's shelf onto an app that asks for a file, or read with `Halo --clips <id>`, is the only clipboard content
+written, and only while its copy is in the queue (see above). Device IDs in the export are an HMAC of the device identity with a random key kept on this
 Mac, so exports from different Macs cannot be linked by device. The pairing key is in the keychain.
 
 ## Known limits

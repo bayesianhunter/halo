@@ -134,10 +134,10 @@ enum DocsRender {
         let now = Date()
         func entry(_ title: String?, _ ago: TimeInterval, thumbnail: NSImage? = nil, from: String? = nil) -> ClipCollector.Queue.Entry {
             ClipCollector.Queue.Entry(at: now.addingTimeInterval(-ago), bytes: 1,
-                                      payload: ClipCopy(items: [], from: from, title: title, thumbnail: thumbnail))
+                                      payload: ClipCopy(items: [], from: from, title: title, thumbnail: thumbnail, hidden: false))
         }
         var queue = ClipCollector.Queue()
-        queue.add(entry("Halo 0.9.0", 600))
+        queue.add(entry("Halo 0.9.1", 600))
         queue.add(entry(nil, 50, thumbnail: shot))
         queue.add(entry("brew install --cask bayesianhunter/tap/halo", 30))
         queue.add(entry(nil, 5, thumbnail: shot, from: "MacBook Air"))

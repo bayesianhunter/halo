@@ -419,6 +419,17 @@
         }
       }
     },
+    "Key · Hidden" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "密钥 · 不显示"
+          }
+        }
+      }
+    },
     "Keyboard and Mouse Back" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3282,28 +3293,6 @@
         }
       }
     },
-    "Uninstall…" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "卸载…"
-          }
-        }
-      }
-    },
-    "Uninstall Halo" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "卸载 Halo"
-          }
-        }
-      }
-    },
     "Removes everything Halo put on this Mac" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3421,6 +3410,83 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "诊断摘要（可选，设置 → 诊断 → 拷贝）："
+          }
+        }
+      }
+    },
+    "Let Agents Read and Clear Clip Queue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允许 Agent 读取和清空剪贴板队列"
+          }
+        }
+      }
+    },
+    "Agents can run Halo --clips outside their sandbox to list copies, read a copy or clear the entire queue. They can’t read hidden keys, but clearing the queue removes them too." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 可在沙盒外运行 Halo --clips，列出队列内容、读取单条或清空整个队列。Agent 无法读取隐藏的密钥，但清空时也会移除这些条目。"
+          }
+        }
+      }
+    },
+    "Uninstall Halo…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卸载 Halo…"
+          }
+        }
+      }
+    },
+    "An agent read 1 copy · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 读取了 1 条 · %@"
+          }
+        }
+      }
+    },
+    "An agent read %ld copies · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 读取了 %ld 条 · %@"
+          }
+        }
+      }
+    },
+    "An agent cleared the queue · %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 清空了队列 · %@"
+          }
+        }
+      }
+    },
+    "Read by Agent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 已读"
           }
         }
       }

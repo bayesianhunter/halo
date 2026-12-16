@@ -55,6 +55,8 @@ final class ClipCollector {
     private var readWork: DispatchWorkItem?
     private var expireWork: DispatchWorkItem?
     private let hotKey = PasteHotKey()
+    /// Where `Halo --clips` asks; it listens only while the queue is on.
+    let server = ClipServer()
     private var era = ClipEra()
     private var observers: [NSObjectProtocol] = []
     /// Paste Next actions waiting for the modifier keys to be let go and the previous paste to finish.
@@ -111,6 +113,7 @@ final class ClipCollector {
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
         registerHotKey()
+        server.start()
         onChange?()
     }
 
@@ -135,7 +138,36 @@ final class ClipCollector {
         timer = nil
         hotKey.unregister()
         hotKeyTaken = false
+        server.stop()
         forget()
+    }
+
+    /// What an agent last did with the queue, shown quietly on the shelf, in the menu and in Settings rather than as a
+    /// notification. It goes with the copies: at lock, sleep, a clear, or once its copies would have expired.
+    enum AgentAction { case read(Int), cleared }
+    private(set) var agentTrace: (action: AgentAction, at: Date)?
+    private(set) var readByAgent: Set<UUID> = []
+
+    /// `count` is every copy the agent was answered about; `ids` only those whose content it saw.
+    func noteAgent(read ids: [UUID], count: Int) {
+        readByAgent.formUnion(ids)
+        agentTrace = (.read(count), Date())
+        onChange?()
+    }
+
+    func noteAgentCleared() {
+        agentTrace = (.cleared, Date())
+        onChange?()
+    }
+
+    var agentNote: String? {
+        guard let (action, at) = agentTrace, Date().timeIntervalSince(at) < Queue.lifetime else { return nil }
+        let time = at.formatted(date: .omitted, time: .shortened)
+        switch action {
+        case .read(1): return L("An agent read 1 copy · %@", time)
+        case .read(let count): return L("An agent read %ld copies · %@", count, time)
+        case .cleared: return L("An agent cleared the queue · %@", time)
+        }
     }
 
     func forget() {
@@ -156,6 +188,8 @@ final class ClipCollector {
         carried.removeAll()
         onClipboard = nil
         queue.clear()
+        readByAgent.removeAll()
+        agentTrace = nil
         resumeWatching()
     }
 
@@ -186,17 +220,18 @@ final class ClipCollector {
                     self.log?("clip queue: a copy over \(Queue.maxBytes / 1_048_576) MB was left out")
                 }
             }
-            // Verify the snapshot before potentially slow previews and image conversion.
-            guard !read.items.isEmpty, !ClipboardAccess.screenLocked, NSPasteboard.general.changeCount == count else { return }
-            let preview = Self.preview(read.items)
+            // Verify the snapshot before potentially slow previews and image conversion. An empty copy has nothing to paste.
+            guard read.bytes > 0, !ClipboardAccess.screenLocked, NSPasteboard.general.changeCount == count else { return }
+            let hidden = ClipContent.holdsKey(read.items)
+            let preview = hidden ? (nil, nil) : Self.preview(read.items)
             let dragImage = ImageDrag.Image.prepare(read.items, availableBytes: Queue.maxBytes - read.bytes)
             DispatchQueue.main.async {
                 // A clip from the other Mac is dropped with the rest of its copies if sharing went off meanwhile.
                 guard let self, self.canCollect, self.era.current == began, from == nil || self.peerEra.current == peerBegan else { return }
                 // Types and sizes only; what was copied never goes into the log.
-                self.log?("clip queue: kept \(read.items.flatMap { $0 }.map { "\($0.type) \($0.data.count)" }.joined(separator: ", "))")
+                self.log?("clip queue: kept\(hidden ? " hidden as a key" : "") \(read.items.flatMap { $0 }.map { "\($0.type) \($0.data.count)" }.joined(separator: ", "))")
                 let copy = ClipCopy(items: read.items, from: from, preview: preview, file: Self.filePreview(read.items),
-                                    preparedDragImage: dragImage)
+                                    preparedDragImage: dragImage, hidden: hidden)
                 let entry = Queue.Entry(at: at, bytes: read.bytes + (dragImage?.data.count ?? 0), payload: copy)
                 if self.queue.add(entry), NSPasteboard.general.changeCount == count {
                     self.onClipboard = (count, entry.id)
@@ -355,7 +390,7 @@ final class ClipCollector {
         let id: UUID
         let age: Int
         let items: [(type: String, data: Data)]
-        /// An image that is not PNG (TIFF, JPEG, HEIC), converted off the main thread.
+        /// An image that is not PNG, converted off the main thread.
         let image: Data?
     }
 
@@ -371,7 +406,7 @@ final class ClipCollector {
     func batchToCarry(at count: Int) -> CarryBatch? {
         guard canCollect else { return nil }
         let now = Date()
-        let copies = queue.toCarry(carried: carried) { $0.from == nil }.compactMap { entry -> Carry? in
+        let copies = queue.toCarry(carried: carried) { $0.from == nil && !$0.hidden }.compactMap { entry -> Carry? in
             // Text over the cap is left here rather than cut the batch short on the way. An image is judged once it is
             // a PNG: a screenshot's TIFF is many times larger.
             guard let first = entry.payload.items.first,
@@ -407,13 +442,15 @@ final class ClipCollector {
             guard !ClipboardAccess.screenLocked else { return }
             let entries = parts.map { part -> Queue.Entry in
                 let items = [part.items]
-                let copy = ClipCopy(items: items, from: from, preview: Self.preview(items))
+                let hidden = ClipContent.holdsKey(items)
+                let copy = ClipCopy(items: items, from: from, preview: hidden ? (nil, nil) : Self.preview(items), hidden: hidden)
                 return Queue.Entry(at: arrived.addingTimeInterval(-TimeInterval(part.age)), bytes: part.bytes, payload: copy)
             }
             DispatchQueue.main.async {
                 guard let self, self.canCollect, self.era.current == began, self.peerEra.current == peerBegan else { return }
                 self.queue.addBatch(entries, arrived: arrived, current: current())
-                self.log?("clip queue: took \(entries.count) copies from the other Mac")
+                let hidden = entries.filter(\.payload.hidden).count
+                self.log?("clip queue: took \(entries.count) copies from the other Mac\(hidden > 0 ? ", \(hidden) hidden as keys" : "")")
                 self.scheduleExpiry()
                 self.onChange?()
             }

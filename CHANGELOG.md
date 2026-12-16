@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1 (2026-12-16)
+
+- Agents can read Clip Queue: `halo --clips` lists it, reads one copy in full (an image as a file) or clears it. Off
+  by default; turn on **Let Agents Read and Clear Clip Queue** in Settings → Clip Queue. The shelf and Halo’s menu
+  show when an agent last read or cleared the queue, and each copy it saw is marked **Read by Agent**.
+- A copy that looks like an API key or a private key is kept but shown only as **Key · Hidden**. Agents can’t read it,
+  and it isn’t carried to the other Mac with the queue.
+- Clipboard sharing no longer sends a file copied in Finder, which only replaced the other Mac’s clipboard with its name.
+- Settings: Clip Queue has its own page, and **Uninstall Halo…** is in About.
+- Fixes: empty copies no longer join Clip Queue; page names no longer turn white on light glass; Uninstall no longer
+  stalls when Open at Login was never turned on.
+
 ## 0.9.0 (2026-11-28)
 
 - Clip Queue (off by default): copy a few things in a row, then click **Paste Next** or press Control + Option + V

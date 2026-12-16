@@ -46,12 +46,15 @@ Device.unnamed = L("Unnamed Device")
 // A flag this binary does not know would otherwise start a second copy of the whole app, event tap included; an agent
 // trying `--help` gets the usage instead.
 let knownFlags: Set<String> = ["--events", "--watch", "--for", "--since", "--until", "--kind", "--json", "--observe", "--diagnostics", "--set", "--record", "--audio-check", "--link-check", "--probe",
-                               "--peer", "--pair", "--unpair", "--loopback", "--render", "--render-docs", "--preview-shelf", "--smoke", "--general", "--uninstall"]
+                               "--peer", "--pair", "--unpair", "--loopback", "--render", "--render-docs", "--preview-shelf", "--smoke", "--general", "--uninstall", "--clips", "--clear"]
 // The event log's options mean nothing alone, and a bare `Halo --since 2h` must not start the app.
 let eventOptions: Set<String> = ["--since", "--until", "--kind", "--json", "--for"]
 let eventsAsked = CommandLine.arguments.contains("--events") || CommandLine.arguments.contains("--watch")
+let clipsAsked = CommandLine.arguments.contains("--clips")
 let unknownFlags = CommandLine.arguments.dropFirst().filter {
-    $0.hasPrefix("--") && (!knownFlags.contains($0) || (eventOptions.contains($0) && !eventsAsked))
+    $0.hasPrefix("--") && (!knownFlags.contains($0)
+        || (eventOptions.contains($0) && !eventsAsked && !(clipsAsked && $0 == "--json"))
+        || ($0 == "--clear" && !clipsAsked))
 }
 if !unknownFlags.isEmpty {
     let help = unknownFlags.contains("--help")
@@ -62,6 +65,8 @@ if !unknownFlags.isEmpty {
 
 if eventsAsked {
     exit(EventsCommand.run(CommandLine.arguments))
+} else if clipsAsked {
+    exit(ClipsCommand.run(CommandLine.arguments))
 } else if let index = CommandLine.arguments.firstIndex(of: "--observe") {
     let value = CommandLine.arguments.dropFirst(index + 1).first.flatMap(Double.init) ?? 10
     guard value.isFinite, value > 0, value <= 60 else { exit(2) }
